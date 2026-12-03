@@ -45,6 +45,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 #   an int   -- exactly that many
 #   'enq'    -- as many as the /enq line's first parameter said
 #   'enq1'   -- same, defaulting to 1 when the /enq line carries no shape
+#   'enq2'   -- two for each one the /enq line's first parameter counts,
+#               one when it carries no shape (enc: a position and a delta
+#               per encoder)
 #   'min'    -- at least that many (the tuple's second element)
 CAPS = {
     'btn':   dict(ask='/btn',   reply='/btn',   tag='i', n='enq'),
@@ -57,7 +60,7 @@ CAPS = {
     'temp':  dict(ask='/temp',  reply='/temp',  tag='f', n=1),
     'hum':   dict(ask='/hum',   reply='/hum',   tag='f', n=1),
     'chg':   dict(ask='/chg',   reply='/chg',   tag='i', n=2),
-    'enc':   dict(ask='/enc',   reply='/enc',   tag='i', n=2),
+    'enc':   dict(ask='/enc',   reply='/enc',   tag='i', n='enq2'),
     'rtc':   dict(ask='/rtc',   reply='/rtc',   tag='i', n=6),
     'mic':   dict(ask='/mic',   reply='/mic',   tag='i', n=('min', 2)),
     'volts': dict(ask='/s/v',   reply='/s/v',   tag='f', n=1),
@@ -268,6 +271,8 @@ def main():
                 want = shape[0] if shape else None
             elif want == 'enq1':
                 want = shape[0] if shape else 1
+            elif want == 'enq2':
+                want = 2 * (shape[0] if shape else 1)
             if isinstance(want, tuple):                     # ('min', k)
                 check(f"  {spec['reply']} carries at least {want[1]} values",
                       len(a) >= want[1], a)
@@ -291,6 +296,11 @@ def main():
             check(f"{act['addr']} {' '.join(map(str, act['args']))} echoed on "
                   f"{act['reply']} ({act['note']})",
                   any(m[0] == act['reply'] for m in r), r)
+            if capname == 'led' and shape and shape[0] > 1:
+                # one of several plain LEDs: /s/l/<n>, echoed on its own address
+                r = ask([('/s/l/0', (0,))], wait=0.6)
+                check(f"/s/l/0 0 echoed on /s/l/0 (one of {shape[0]} LEDs)",
+                      any(m[0] == '/s/l/0' and m[1] == [0] for m in r), r)
         elif capname in MOVING:
             if '--actuate' in flags:
                 addr = f'/{capname}/0'

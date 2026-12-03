@@ -11,7 +11,15 @@ pseudo-terminal. Three fakes run here:
   * a BROKEN board, which announces `/enq/imu 6` and then answers with three
     ints. A probe that passes this one is not checking anything, so the
     negative case is the real test of the test; and
-  * a board whose `/wii` carries a string, which no wii field is.
+  * a board whose `/wii` carries a string, which no wii field is;
+  * a board with one encoder and one LED, their /enq lines without a count,
+    which must pass with the one pair of `/enc` values the contract had before
+    counts;
+  * a board that announces three encoders and answers one pair; and
+  * a board that announces four LEDs and does not echo `/s/l/0`.
+
+The conformant board announces three encoders and four LEDs (`/enq/enc 3`,
+`/enq/led 4`), so the counted forms are exercised on the passing path too.
 
 Each broken board must fail on its own row, a FAIL line naming it, not
 merely exit non-zero.
@@ -53,10 +61,12 @@ class FakeBoard(threading.Thread):
 
     daemon = True
 
-    def __init__(self, fd, broken=None):
+    def __init__(self, fd, broken=None, encs=3, leds=4):
         super().__init__()
         self.fd = fd
         self.broken = broken
+        self.encs = encs
+        self.leds = leds
         self.seq = 0
         self.rate = 0
         self.stop_flag = False
@@ -75,6 +85,8 @@ class FakeBoard(threading.Thread):
                 ('/enq/rgb', (1,)),
                 ('/enq/buzz', ()),
                 ('/enq/wii', ('Nunchuk',)),
+                ('/enq/enc', (self.encs,) if self.encs != 1 else ()),
+                ('/enq/led', (self.leds,) if self.leds != 1 else ()),
                 ('/enq/touch', (240, 240))]      # passive: must be skipped
 
     def imu(self):
@@ -97,6 +109,11 @@ class FakeBoard(threading.Thread):
             return [('/state', (self.seq, int(time.time() * 1000) & 0x7fffffff))]
         if addr == '/s/l':
             return [('/s/l', tuple(args))]
+        if addr.startswith('/s/l/'):
+            return [] if self.broken == 'led' else [(addr, tuple(args))]
+        if addr == '/enc':
+            pairs = 1 if self.broken == 'enc' else self.encs
+            return [('/enc', tuple(v for i in range(pairs) for v in (i, 0)))]
         if addr == '/s/m':
             return [('/s/m', (int(time.time() * 1e6) & 0x7fffffff,))]
         if addr == '/rate':
@@ -164,9 +181,9 @@ class FakeBoard(threading.Thread):
         return frames + [tail]
 
 
-def run_case(label, broken, expect_fail, expect_text=None):
+def run_case(label, broken, expect_fail, expect_text=None, encs=3, leds=4):
     master, slave = pty.openpty()
-    board = FakeBoard(master, broken=broken)
+    board = FakeBoard(master, broken=broken, encs=encs, leds=leds)
     board.start()
     r = subprocess.run(
         [sys.executable, os.path.join(HERE, 'contractprobe.py'),
@@ -199,5 +216,12 @@ if __name__ == '__main__':
                    expect_text='/imu carries 6 value(s) as announced')
     bad_wii = run_case('a /wii carrying a string must be caught', broken='wii', expect_fail=True,
                        expect_text='every value is a i|f')
-    print(f"\nself-test: {'PASS' if good and bad and bad_wii else 'FAIL'}")
-    sys.exit(0 if good and bad and bad_wii else 1)
+    single = run_case('a one-encoder, one-LED board, counts left out, must pass', broken=None,
+                      expect_fail=False, encs=1, leds=1)
+    bad_enc = run_case('three encoders announced, one pair answered, must be caught', broken='enc',
+                       expect_fail=True, expect_text='/enc carries 6 value(s) as announced')
+    bad_led = run_case('/s/l/0 not echoed by a four-LED board must be caught', broken='led',
+                       expect_fail=True, expect_text='/s/l/0 0 echoed')
+    passed = good and bad and bad_wii and single and bad_enc and bad_led
+    print(f"\nself-test: {'PASS' if passed else 'FAIL'}")
+    sys.exit(0 if passed else 1)
