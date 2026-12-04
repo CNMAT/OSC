@@ -89,7 +89,8 @@
 //   /display/text ,s...    up to four lines on the SSD1315; replies
 //                          /display/text <i> lines drawn
 //   /display/clear         blank the panel
-//   /enc/zero              zero the encoder count
+//   /enc/zero              zero the encoder count, which the next delta
+//                          counts from; answers /enc
 //   /rate ,i ms            bundle period, 20..2000; 0 stops; echoed
 //   /enq                 ask for the enq bundle again: the boot one is
 //                          always lost, because USB re-enumerates before the
@@ -110,7 +111,8 @@
 // that build is compile-checked and has not been re-run on the board. The
 // compass and the colour channels the /pm blob carried are no longer on the
 // wire at all, for the reason given above, so a board run would show the
-// magnetometer and the RGB counts missing rather than wrong.
+// magnetometer and the RGB counts missing rather than wrong. The answer to
+// /enc/zero (2026-12-04) has been neither compiled nor run on the board.
 //
 // The ZTS6531S PDM microphone (GP9 clock, GP8 data) uses the arduino-pico
 // core's own PDM library -- PIO-based, so any pin pair works and no
@@ -301,11 +303,6 @@ static void routeClear(OSCMessage &) {
   redraw();
 }
 
-static void routeEncZero(OSCMessage &) {
-  encPos = 0;
-  encLast = 0;
-}
-
 static void routeRate(OSCMessage &m) {
   if (m.size() < 1 || !m.isInt(0)) return;
   const int32_t v = m.getInt(0);
@@ -468,6 +465,8 @@ static void addMic() {
 // reply leaves in the next flush() alongside anything else queued.
 static void routeBtn(OSCMessage &)   { addBtn(); }
 static void routeEnc(OSCMessage &)   { addEnc(); }
+// /enc/zero answers on /enc instead (ADDRESSES.md), from the 0 it has just set.
+static void routeEncZero(OSCMessage &) { encPos = 0; encLast = 0; addEnc(); }
 static void routeImu(OSCMessage &)   { addImu(); }
 static void routeTemp(OSCMessage &)  { addTemp(); }
 static void routeHum(OSCMessage &)   { addHum(); }

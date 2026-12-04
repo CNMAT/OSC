@@ -1,8 +1,8 @@
 /* Grades test-render.mjs by mutation: each mutant breaks one thing the enc
-   panel needs, in a scratch copy of the board-less page the test reads. The
-   test must fail on every one, at the check named beside it, and the
-   unmutated copy must pass, so a failure below is the mutant's and not the
-   copy's.
+   or led panel needs, in a scratch copy of the board-less page the test
+   reads. The test must fail on every one, at the check named beside it, and
+   the unmutated copy must pass, so a failure below is the mutant's and not
+   the copy's.
 
    Run: node test/mutants-render.mjs   No dependencies. */
 
@@ -35,6 +35,49 @@ const MUTANTS = [
   ["the enc rows a <div>, which has no insertRow()",
    "the enc rows are a <table>, whose insertRow() vectorRows() needs",
    '<table class="kv" id="encRows"></table>', '<div class="kv" id="encRows"></div>'],
+  ["SETUP.led ignores the announced count", "the led shape names 41 LEDs",
+   "led(p) {\n    const n = p[0] | 0 || 1;", "led(p) {\n    const n = 1;"],
+  ["a numbered LED button sends /s/l, every LED",
+   "LED 2's button sends /s/l/2 1 while nothing says LED 2 is on",
+   'send("/s/l/" + i, [ledOn(model, i) ? 0 : 1])', 'send("/s/l", [ledOn(model, i) ? 0 : 1])'],
+  ["a numbered LED button always sends 1", "lit, LED 2's button sends /s/l/2 0",
+   'send("/s/l/" + i, [ledOn(model, i) ? 0 : 1])', 'send("/s/l/" + i, [1])'],
+  ["RENDER has no led", "the echo /s/l/2 1 lights LED 2 alone",
+   '  led(m) {\n    for (const b of $("ledEach").children)',
+   '  ledGone(m) {\n    for (const b of $("ledEach").children)'],
+  ["an /s/l/<n> echo never reaches the model", "the echo /s/l/2 1 lights LED 2 alone",
+   "else model.leds.each[+led[1]] = v[0] ?? null;", "else {}"],
+  ["an /s/l echo keeps the per-LED echoes before it",
+   "the echo /s/l 1 lights every LED, LED 2 included",
+   "model.leds = { all: v[0] ?? null, each: {} };", "model.leds.all = v[0] ?? null;"],
+  ["the /s/l echo outranks LED n's own", "then /s/l/0 0 darkens LED 0 alone",
+   "!!(m.leds.each[i] ?? m.leds.all)", "!!(m.leds.all ?? m.leds.each[i])"],
+  ["SETUP.led draws a button for every LED, past 64",
+   "buttons stop at LED 63, as rgb's swatches stop at pixel 63",
+   'i < Math.min(n, 64); i++) {\n        const b = document.createElement("button");\n' +
+   '        b.className = "swatch"; b.textContent = i; b.title = "/s/l/" + i;',
+   'i < n; i++) {\n        const b = document.createElement("button");\n' +
+   '        b.className = "swatch"; b.textContent = i; b.title = "/s/l/" + i;'],
+  ["the led note left empty", "the led note says a numbered button sends /s/l/<n>",
+   "$(\"ledNote\").textContent = \"A numbered button turns that LED alone on or off with /s/l/<n>; " +
+   "it is lit while the board's last echo says on.\";",
+   "$(\"ledNote\").textContent = \"\";"],
+  ["the led note kept after a hello announcing one LED", "and empties the led note",
+   '    } else {\n      $("ledNote").textContent = "";\n    }', "    }"],
+  ["SETUP.led keeps the last hello's buttons",
+   "a second hello announcing one LED takes the numbered buttons away",
+   'const box = $("ledEach");\n    box.textContent = "";', 'const box = $("ledEach");'],
+  ["SETUP.led throws after it has drawn", "the led panel logs no render or model error",
+   "it is lit while the board's last echo says on.\";",
+   "it is lit while the board's last echo says on.\"; null.x;"],
+  ["the all-LEDs on button unwired", "the all-LEDs on button sends /s/l 1",
+   '$("ledAllOn").onclick = () => send("/s/l", [1]);', ""],
+  ["the all-LEDs off button sends 1", "the all-LEDs off button sends /s/l 0",
+   '$("ledAllOff").onclick = () => send("/s/l", [0]);', '$("ledAllOff").onclick = () => send("/s/l", [1]);'],
+  ["the LED buttons' box without its id", "the led panel holds every id its code looks up",
+   '<div class="row" id="ledEach" style="margin-top:10px"></div>', '<div class="row" style="margin-top:10px"></div>'],
+  ["the lit LED rule removed", "a lit LED button has a rule of its own that gives it a background",
+   "  #ledEach .on { background: var(--accent); color: #06231f; border-color: var(--accent); }", ""],
 ];
 
 function copyTree(dir) {

@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Mutation grading for test_contractprobe.py's count and LED cases.
+"""Mutation grading for test_contractprobe.py's count, /enc/zero and LED cases.
 
-Each MUTANT below breaks one promise of contractprobe.py's count and LED
-checks, and the self-test must catch it on the case or cases named beside it,
-while every other case still comes out as expected. A mutant the self-test
-lets through is a check that cannot fail. The unmutated copy runs too, as the
-control: it must pass with nothing flipped, or the grading proves nothing.
+Each MUTANT below breaks one promise of contractprobe.py's count, /enc/zero
+and LED checks, and the self-test must catch it on the case or cases named
+beside it, while every other case still comes out as expected. A mutant the
+self-test lets through is a check that cannot fail. The unmutated copy runs
+too, as the control: it must pass with nothing flipped, or the grading
+proves nothing.
 
 Every run is on a copy of this directory's three files in a temporary
 directory, so the tree is never edited; the runs go in parallel.
 
 Run by hand: python3 test/hardware/mutants_contractprobe.py
-(about three minutes; the self-test it runs seven times is mostly waiting)
+(191 s measured on 2026-12-04, Apple M5, Python 3.14.8; the self-test it
+runs nine times, in parallel, is mostly waiting)
 """
 
 import concurrent.futures
@@ -52,6 +54,14 @@ MUTANTS = [
      "if want in ('enq', 'enq1', 'enq2') and not count_ok:",
      "if False:",
      {'an encoder count sent as a string must be caught'}),
+    ('/enc/zero passes when it answers nothing',
+     "bool(z) and set(z[0]) == {0}",
+     "not z or set(z[0]) == {0}",
+     {'/enc/zero answered with nothing must be caught'}),
+    ('/enc/zero\'s answer checked for its positions alone',
+     "bool(z) and set(z[0]) == {0}",
+     "bool(z) and set(z[0][0::2]) == {0}",
+     {'/enc/zero answered with stale deltas must be caught'}),
 ]
 
 CASE = re.compile(r'^=== (.*): exit -?\d+ \((as expected|NOT as expected)\)$')

@@ -31,6 +31,8 @@ jobs:
         run: python3 extras/python/test_host.py
       - name: contractprobe against a simulated board (no hardware)
         run: python3 test/hardware/test_contractprobe.py
+      - name: humanprobe's report against a simulated board (no hardware)
+        run: python3 test/hardware/test_humanprobe.py
 
   webserial:
     # The Web Serial pages are generated from a template; this fails if a

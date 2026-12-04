@@ -60,9 +60,10 @@
 //   /display/bl ,i           backlight 0..255
 //   /display/clear
 //   /buzz ,ii                freq ms (M5.Speaker tone)
-//   /enc                     read: answers /enc ,ii position 0 (motion is
-//                            only meaningful in the stream, so delta is 0)
-//   /enc/zero                reset the encoder position to 0
+//   /enc                     read: answers /enc ,ii position delta, the delta
+//                            since the last /enc sent, streamed or answered
+//   /enc/zero                set the position to 0, which the next delta
+//                            counts from; answers /enc as a read does
 //   /btn                     read: answers /btn ,i 1 = pressed
 //   /rfid/diag               one instrumented read attempt, answered on /diag
 //   /rate ,i                 stream pacing ms: 0 stops the stream, anything
@@ -97,7 +98,9 @@
 // implemented but unverified. Addresses renamed onto ADDRESSES.md on
 // 2026-09-03 (/disp/* -> /display/*, the /dial state blob -> a /state + /enc
 // + /btn + /touch bundle, /enq booleans -> /enq/... lines); that build is
-// compile-checked and has not been re-run on the board.
+// compile-checked and has not been re-run on the board. Nor has the change of
+// 2026-12-04: one /enc baseline shared by the stream and the direct read, and
+// an answer to /enc/zero.
 #include <M5Unified.h>
 
 #include <OSCBundle.h>
@@ -191,6 +194,11 @@ static uint32_t reportMs = 30;
 // ISR and loop() share it.
 static volatile int32_t encPos = 0;
 static volatile uint8_t encPrev = 0;
+// The position the last /enc carried, streamed or answered. Every /enc delta
+// counts from it (ADDRESSES.md: each delta since the last /enc sent), and
+// /enc/zero sets it to 0 with the position. Only loop() and the handlers it
+// dispatches touch it, so it needs no volatile.
+static int32_t encLast = 0;
 static void IRAM_ATTR encISR() {
   static const int8_t T[16] = {0,-1,1,0, 1,0,0,-1, -1,0,0,1, 0,1,-1,0};
   const uint8_t cur = (uint8_t)((digitalRead(PIN_ENC_A) << 1) | digitalRead(PIN_ENC_B));
@@ -265,7 +273,6 @@ static void routeBuzz(OSCMessage &m) {
   if (f > 0) M5.Speaker.tone((float) f, (uint32_t) ms);
   else M5.Speaker.stop();
 }
-static void routeZero(OSCMessage &) { encPos = 0; }
 static void routeRate(OSCMessage &m) {
   if (m.size() >= 1 && m.isInt(0)) {
     const int v = m.getInt(0);           // 0 stops the stream (ADDRESSES.md)
@@ -282,11 +289,17 @@ static void routeBtn(OSCMessage &) {
   r.add((intOSC_t) (M5.BtnA.isPressed() ? 1 : 0));
   SLIPSerial.beginPacket(); r.send(SLIPSerial); SLIPSerial.endPacket();
 }
-static void routeEnc(OSCMessage &) {
+// The read, and /enc/zero's answer: the position, and the delta since the
+// last /enc sent, which this one then becomes.
+static void sendEnc() {
+  const int32_t pos = encPos;
   OSCMessage r("/enc");
-  r.add((intOSC_t) encPos).add((intOSC_t) 0);
+  r.add((intOSC_t) pos).add((intOSC_t) (pos - encLast));
+  encLast = pos;
   SLIPSerial.beginPacket(); r.send(SLIPSerial); SLIPSerial.endPacket();
 }
+static void routeEnc(OSCMessage &) { sendEnc(); }
+static void routeZero(OSCMessage &) { encPos = 0; encLast = 0; sendEnc(); }
 
 // The enq bundle: the name, then one /enq line per capability that is
 // actually present. Presence is what setup() proved, not what the product
@@ -426,7 +439,6 @@ static void rfidPoll() {
 
 void loop() {
   static uint32_t lastSend = 0;
-  static int32_t  lastPos = 0;
   static bool     wasDown = false, wasBtn = false;
 
   M5.update();                           // services BtnA and Touch
@@ -459,7 +471,7 @@ void loop() {
   int16_t x = down ? t.x : -1, y = down ? t.y : -1;
 
   const uint32_t now = millis();
-  const bool edge = (down != wasDown) || (btn != wasBtn) || (pos != lastPos);
+  const bool edge = (down != wasDown) || (btn != wasBtn) || (pos != encLast);
   // /rate 0 stops the stream outright, edges included; /enc and /btn asked
   // directly still answer.
   if (reportMs && (edge || now - lastSend >= reportMs)) {
@@ -468,12 +480,12 @@ void loop() {
     // while a finger is down, so a release is the bundle that lacks it.
     OSCBundle b;
     b.add("/state").add((intOSC_t) seq++).add((intOSC_t) now);
-    b.add("/enc").add((intOSC_t) pos).add((intOSC_t) (pos - lastPos));
+    b.add("/enc").add((intOSC_t) pos).add((intOSC_t) (pos - encLast));
     b.add("/btn").add((intOSC_t) (btn ? 1 : 0));
     if (down) b.add("/touch").add((intOSC_t) x).add((intOSC_t) y);
     SLIPSerial.beginPacket(); b.send(SLIPSerial); SLIPSerial.endPacket();
     lastSend = now;
-    lastPos = pos;
+    encLast = pos;
   }
   wasDown = down; wasBtn = btn;
 }
