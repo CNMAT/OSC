@@ -11,6 +11,11 @@
    per unit. Today that is enc. ADDRESSES.md gives `/enq/enc [<i>]` a count
    and `/enc <i i>…` a position and a delta per encoder; before the panel
    read the count, a board announcing `/enq/enc 7` showed encoder 0 alone.
+   feedFrame() catches a drawing error and logs it, so every scenario also
+   checks that nothing was logged as a render or model error; and the page's
+   text is checked for what a stub cannot show: the enc rows are a <table>,
+   as vectorRows() needs, and the one rule hiding a bar is theirs.
+   test/mutants-render.mjs grades these checks by mutation.
 
    Run: node test/test-render.mjs   (or `make test`). No dependencies. */
 
@@ -69,6 +74,9 @@ function board() {
   const byId = new Map([["encRows", rows]]);
   const doc = stub();
   doc.getElementById = id => { if (!byId.has(id)) byId.set(id, stub()); return byId.get(id); };
+  // logLine() puts its text in a text node: keep them all, to find errors.
+  const logged = [];
+  doc.createTextNode = text => { logged.push(String(text)); return stub(); };
   const navigator = { serial: { addEventListener() {}, requestPort: async () => null, getPorts: async () => [] } };
   const page = new Function("document", "navigator", "location", "window",
                             "setInterval", "requestAnimationFrame", "ResizeObserver",
@@ -81,7 +89,8 @@ function board() {
   const feed = (address, args) => page.feedFrame(page.encodeMessage(address, args));
   const shape = () => String(doc.getElementById("encShape").textContent);
   const shown = () => rows.rows.map(r => [r.cells[0].textContent, r.cells[1].textContent]);
-  return { hello, feed, shape, shown };
+  const errors = () => logged.filter(t => /^(render|model): |^decode failed/.test(t));
+  return { hello, feed, shape, shown, errors };
 }
 
 console.log("\nA board announcing seven encoders, the FM-1's count");
@@ -102,6 +111,7 @@ console.log("\nA board announcing seven encoders, the FM-1's count");
   b.feed("/enc", [3, 1, 4, -1]);
   eq("a reading with fewer pairs drops the rows it no longer has",
      b.shown(), [["enc 0", "position 3  delta 1"], ["enc 1", "position 4  delta -1"]]);
+  eq("no render or model error logged", b.errors(), []);
 }
 
 console.log("\nA board that leaves the count out, as every example board does");
@@ -111,6 +121,18 @@ console.log("\nA board that leaves the count out, as every example board does");
   eq("the shape names one encoder", b.shape(), "1 encoder");
   b.feed("/enc", [5, -1]);
   eq("one row, its position and delta", b.shown(), [["enc 0", "position 5  delta -1"]]);
+  eq("and no error logged", b.errors(), []);
+}
+
+console.log("\nWhat a stub cannot show: the enc rows' element and style");
+{
+  ok("the enc rows are a <table>, whose insertRow() vectorRows() needs",
+     /<table\b[^>]*\bid="encRows"/.test(html));
+  const css = html.split(/<style>/)[1].split(/<\/style>/)[0].replace(/\/\*[\s\S]*?\*\//g, "");
+  const hiding = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter(m => m[1].includes(".bar") && /display\s*:\s*none/.test(m[2])).map(m => m[1].trim());
+  eq("the one rule hiding a bar is the enc rows' (a position and a delta have no level)",
+     hiding, ["#encRows .bar"]);
 }
 
 console.log(`\n${pass} passed, ${fail} failed\n`);

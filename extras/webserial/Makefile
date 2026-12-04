@@ -6,8 +6,8 @@
 #                   under extras/python/, and the board-less oscuino.html here
 #   make check      fail if any generated file drifted from the template,
 #                   oscuino.html included
-#   make test       codec bytes, the capability model, the counted panels'
-#                   rows (test-render.mjs), per-board page wiring,
+#   make test       codec bytes, the capability model, the enc panel's rows
+#                   (test-render.mjs), per-board page wiring,
 #                   the CircuitPlayground, XIAO SAMD21 and KB2040 pairs, the
 #                   address-space contract, and that the Web Serial pages let
 #                   go of their port
@@ -34,6 +34,8 @@
 # one, against a fake port that will not close while its stream is locked, and
 # one that will not close at all; test/mutants-serial-close.mjs grades its
 # checks of the XIAO SAMD21 page by mutation (run it by hand).
+# test/mutants-render.mjs grades test-render.mjs by mutation, on the
+# board-less page (run it by hand).
 
 NODE = node
 
