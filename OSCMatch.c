@@ -25,7 +25,7 @@
 #include "OSCMatch.h"
 
 static int osc_match_star(const char *pattern, const char *address);
-static int osc_match_star_r(const char *pattern, const char *address);
+static int osc_match_star_n(const char *pattern, const char *address);
 static int osc_match_single_char(const char *pattern, const char *address);
 static int osc_match_bracket(const char *pattern, const char *address);
 static int osc_match_curly_brace(const char *pattern, const char *address);
@@ -67,26 +67,36 @@ int osc_match(const char *pattern, const char *address, int *pattern_offset, int
 			}
 		}else{
 			int n = 0;
+			/* A '/' of the address is matched by a '/' of the pattern and
+			   nothing else. Until 2026-12 a '?', a '[!...]' or a range such
+			   as '[.-0]' took one here, so one part of the pattern matched
+			   two of the address: "/a?b" matched "/a/b". */
+			if(*address == '/' && *pattern != '/'){
+				return 0;
+			}
 			if(!(n = osc_match_single_char(pattern, address))){
 				return 0;
 			}
 			/* These skip-to-the-closer scans had no upper bound, so an
 			   unterminated '[' or '{' in an incoming pattern ran off the end
-			   of the string.  Stop at the terminator and report no match. */
+			   of the string.  Stop at the terminator and report no match.
+			   A '/' ends the part, so it ends the scan too, as it does in
+			   osc_match_star_n(): "/[a/]x" is the two parts "[a" and "]x",
+			   and until 2026-12 it matched "/ax". */
 			if(*pattern == '['){
-				while(*pattern != ']' && *pattern != '\0'){
+				while(*pattern != ']' && *pattern != '/' && *pattern != '\0'){
 					pattern++;
 				}
-				if(*pattern == '\0'){
+				if(*pattern != ']'){
 					return 0;
 				}
 				pattern++;
 				address++;
 			}else if(*pattern == '{'){
-				while(*pattern != '}' && *pattern != '\0'){
+				while(*pattern != '}' && *pattern != '/' && *pattern != '\0'){
 					pattern++;
 				}
-				if(*pattern == '\0'){
+				if(*pattern != '}'){
 					return 0;
 				}
 				pattern++;
@@ -95,6 +105,18 @@ int osc_match(const char *pattern, const char *address, int *pattern_offset, int
 				pattern++;
 				address++;
 			}
+		}
+	}
+	
+	/* The address can run out while the pattern is still on a '*'. A '*'
+	   matches zero characters too, so a part with only stars left is
+	   complete: "/s/l*" matches "/s/l". The loop above stops as soon as
+	   the address ends, and until 2026-12 this returned ADDRESS_COMPLETE
+	   alone, so fullMatch() and dispatch() refused it. osc_match_star()
+	   decides, as for a '*' met in the loop, so its switches hold here too. */
+	if(*address == '\0' && *pattern == '*' && osc_match_star(pattern, address)){
+		while(*pattern != '/' && *pattern != '\0'){
+			pattern++;
 		}
 	}
 	
@@ -114,160 +136,112 @@ int osc_match(const char *pattern, const char *address, int *pattern_offset, int
 	return r;
 }
 
+/* A part of the pattern from its first '*' on, against the address from the
+   character that '*' faces to the end of its part. Until 2026-12 one star
+   and two had code of their own, which walked both parts backwards from
+   their ends: there a '[...]' or '{...}' after the last star never matched,
+   since 00ae88c made osc_match_single_char() refuse the ']' or '}' it met
+   first, and two stars could not both match nothing ("**b" against "b").
+   Every count now goes to osc_match_star_n(). The switches at the top of
+   this file still turn off parts with two stars, and with more than two,
+   counting as before every '*' from the first to the end of the part, one
+   inside a '[...]' or '{...}' too. */
 static int osc_match_star(const char *pattern, const char *address)
 {
-	const char *address_start = address;
-	const char *pattern_start = pattern;
+#if (OSC_MATCH_ENABLE_2STARS != 1) || (OSC_MATCH_ENABLE_NSTARS != 1)
 	int num_stars = 0;
-	if(*address == '\0') { return 0; }
-	while(*address != '/' && *address != '\0'){
-		address++;
-	}
-	while(*pattern != '/' && *pattern != '\0'){
-		if(*pattern == '*'){
+	const char *p;
+	for(p = pattern; *p != '/' && *p != '\0'; p++){
+		if(*p == '*'){
 			num_stars++;
 		}
-		pattern++;
 	}
-	pattern--;
-	address--;
-	switch(num_stars){
-		case 1:
-		{
-			/* These walks run BACKWARDS and originally had no lower bound. The
-			   address arriving off the wire is what gets passed to osc_match()
-			   as the pattern, so a malformed one walked off the front of the
-			   heap block. Every step is now fenced by pattern_start/address_start. */
-			const char *pp = pattern, *aa = address;
-			while(pp >= pattern_start && *pp != '*'){
-				if(aa < address_start){
-					return 0;
-				}
-				if(!(osc_match_single_char(pp, aa))){
-					return 0;
-				}
-				if(*pp == ']' || *pp == '}'){
-					while(pp > pattern_start && *pp != '[' && *pp != '{'){
-						pp--;
-					}
-					if(*pp != '[' && *pp != '{'){
-						return 0;      /* no opener: malformed */
-					}
-				}
-				pp--;
-				aa--;
-			}
-			if(pp < pattern_start){
-				return 0;
-			}
-		}
-			break;
-		case 2:
-#if (OSC_MATCH_ENABLE_2STARS == 1)
-		{
-			const char *pp = pattern, *aa = address;
-			while(pp >= pattern_start && *pp != '*'){
-				if(aa < address_start){
-					return 0;
-				}
-				if(!(osc_match_single_char(pp, aa))){
-					return 0;
-				}
-				if(*pp == ']' || *pp == '}'){
-					while(pp > pattern_start && *pp != '[' && *pp != '{'){
-						pp--;
-					}
-					if(*pp != '[' && *pp != '{'){
-						return 0;
-					}
-				}
-				pp--;
-				aa--;
-			}
-			if(pp < pattern_start){
-				return 0;
-			}
-			aa++; // we want to start one character forward to allow the star to match nothing
-			const char *star2 = pp;
-			const char *test = aa;
-			int i = 0;
-			while(test > address_start){
-				pp = star2 - 1;
-				aa = test - 1;
-				i++;
-				while(pp >= pattern_start && *pp != '*'){
-					if(aa < address_start){
-						break;
-					}
-					if(!osc_match_single_char(pp, aa)){
-						break;
-					}
-					if(*pp == ']' || *pp == '}'){
-						while(pp > pattern_start && *pp != '[' && *pp != '{'){
-							pp--;
-						}
-						if(*pp != '[' && *pp != '{'){
-							break;
-						}
-					}
-					pp--;
-					aa--;
-				}
-				if(pp == pattern_start){
-					return 1;
-				}
-				test--;
-			}
-			return 0;
-		}
-			break;
-#else
-			return 0;
-#endif
-		default:
-#if (OSC_MATCH_ENABLE_NSTARS == 1)
-			return osc_match_star_r(pattern_start, address_start);
-			break;
-#else
-			return 0;
-#endif
+#if (OSC_MATCH_ENABLE_2STARS != 1)
+	if(num_stars == 2){
+		return 0;
 	}
-	return 1;
+#endif
+#if (OSC_MATCH_ENABLE_NSTARS != 1)
+	if(num_stars > 2){
+		return 0;
+	}
+#endif
+#endif
+	return osc_match_star_n(pattern, address);
 }
 
-#if (OSC_MATCH_ENABLE_NSTARS == 1)
-static int osc_match_star_r(const char *pattern, const char *address)
+/* A part with one or more stars. The pattern part runs from its first '*'
+   to the next '/' or '\0'; the address part from the character that '*' is
+   matched against to its next '/' or '\0'.
+
+   Three or more stars used to go to a recursive search that tried every
+   way of sharing the address part out among the stars and remembered
+   nothing: 2*C(n+k, k) - 1 calls for k stars and n characters, one level
+   deeper for each character of either part. The pattern is the address
+   that arrived off the wire (see OSCMessage::match()), so the client chose
+   k. "/" with forty '*' and a 'z' took 0.1 s against "/display", and eighty
+   took 8.5 s, on an Apple M5 with clang 21 at -O1; no board was measured.
+   And when the address part ran out first, two or more stars left at the
+   end of the pattern part did not match nothing.
+
+   Now it is the usual greedy match with one point to back up to. A '*'
+   first takes nothing; when something after it fails, the most recent '*'
+   takes one more character and matching resumes just after it. Earlier
+   stars never need to grow: when every other element matches a fixed
+   number of characters, placing what lies between two stars as early as
+   it fits leaves the most for what follows. A '{...}' whose alternatives
+   differ in length breaks that in two ways: the first alternative that
+   fits is the one taken, as in osc_match() itself, and placed early it can
+   end later than it would further on, where an earlier star would have to
+   grow. Either way a match OSC 1.0 allows can be missed: the part
+   "***{ab,a}b" against "ab", or "**{abc,b}*cd" against "abcd". The search
+   before found those two only because it let a '{...}' take one character
+   whatever it matched. No recursion, and since each backing-up moves on
+   by one character and never back, at most n+1 passes over the pattern
+   part. */
+static int osc_match_star_n(const char *pattern, const char *address)
 {
-	if(*address == '/' || *address == '\0'){
-		if(*pattern == '/' || *pattern == '\0' || (*pattern == '*' && ((*(pattern + 1) == '/') || *(pattern + 1) == '\0'))){
+	const char *p = pattern, *a = address;
+	const char *star_p = 0, *star_a = 0;
+	for(;;){
+		if(*p == '*'){
+			star_p = ++p;
+			star_a = a;
+			continue;
+		}
+		int p_end = (*p == '/' || *p == '\0');
+		int a_end = (*a == '/' || *a == '\0');
+		if(p_end && a_end){
 			return 1;
-		}else{
+		}
+		if(!p_end && !a_end){
+			const char *next = p + 1;
+			if(*p == '[' || *p == '{'){
+				const char closer = (*p == '[') ? ']' : '}';
+				while(*next != closer && *next != '/' && *next != '\0'){
+					next++;
+				}
+				if(*next != closer){
+					return 0;	/* unterminated: malformed, matches nothing */
+				}
+				next++;
+			}
+			/* how many characters it took: one, or a '{...}' alternative's length */
+			int n = osc_match_single_char(p, a);
+			if(n){
+				p = next;
+				a += n;
+				continue;
+			}
+		}
+		/* a mismatch, or one side ran out: the most recent '*' takes one more */
+		if(star_p == 0 || *star_a == '/' || *star_a == '\0'){
 			return 0;
 		}
-	}
-	if(*pattern == '*'){
-		if(osc_match_star_r(pattern + 1, address)){
-			return 1;
-		}else{
-			return osc_match_star_r(pattern, address + 1);
-		}
-	}else{
-		if(!osc_match_single_char(pattern, address)){
-			return 0;
-		}
-		if(*pattern == '[' || *pattern == '{'){
-			/* unbounded before: an unterminated '[' or '{' ran past the end */
-			while(*pattern != ']' && *pattern != '}' && *pattern != '\0'){
-				pattern++;
-			}
-			if(*pattern == '\0'){
-				return 0;
-			}
-		}
-		return osc_match_star_r(pattern + 1, address + 1);
+		p = star_p;
+		a = ++star_a;
 	}
 }
-#endif
 
 static int osc_match_single_char(const char *pattern, const char *address)
 {

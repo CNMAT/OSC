@@ -58,7 +58,8 @@ terminator when an alternative list was unterminated. `osc_match_bracket()` read
 `*(pattern+2)` for a range and stepped `pattern += 3` over the end.
 `osc_match_star()` walked *backwards* with no lower bound in three places, and
 `osc_match_star_r()` scanned forward for a closer that need not exist. Every one
-is now fenced by the string's own start and terminator.
+was fenced by the string's own start and terminator. The backward walks and
+`osc_match_star_r()` have since gone, in 2026-12 (below).
 
 This matters more than it first appears. `osc_match()` takes
 `(pattern, address)`, but `OSCMessage::match()` and `fullMatch()` call it as
@@ -69,6 +70,32 @@ merely a malformed local pattern, reaches all of this.
 `patterns` exists to show the fences changed nothing: it runs the same
 semantics cases against the hardened `OSCMatch.c` and against the version
 before it, and both agree.
+
+**Star patterns, and parts that took a `/`.** Until 2026-12 a part of the
+pattern with three or more `*` went to `osc_match_star_r()`, a search that
+tried every way of sharing the address part out among the stars, remembering
+nothing: 2·C(n+k, k) − 1 calls for k stars and n characters, so `"/"`, eighty
+`*` and a `z` cost 8.5 s against `"/display"` on an Apple M5, and the client
+chooses k. One star and two had code of their own, which walked the part
+backwards from its end and missed matches: a `[...]` or `{...}` after the last
+star never matched there, and two stars could not both match nothing (`"/**b"`
+against `"/b"`). A `*` that ends the pattern did not match nothing when the
+address ended there (`"/s/l*"` against `"/s/l"`). And in `osc_match()`'s own
+loop a `?`, a `[!...]` or a range took a `/` of the address, so `"/a?b"`
+matched `"/a/b"`, a handler with one more part.
+
+Every count of stars now goes to `osc_match_star_n()`, a greedy match with one
+point to back up to and no recursion: under 0.1 µs for the eighty stars. A `/`
+of the address is matched by a `/` of the pattern and nothing else, and a `/` of
+the pattern ends a `[...]` or `{...}` as it ends a part. `regressions` pins each
+change as a client's message reaches it, the time under a two-second alarm.
+`patterns` checks the library against a matcher written from the OSC 1.0
+specification on 100000 random patterns, about one in six with a different
+number of parts from its address, and checks what `route()` hands on from each;
+against b4150b6 it finds 2959 of the matches wrong and 3306 of the hand-ons.
+`starswitches` checks that the two switches at the top of `OSCMatch.c` still
+turn off their own counts of stars, one at a time and both. `stars/` has the timing bench, its figures
+and the mutation grading of these tests.
 
 **Unbounded growth on attacker-controlled lengths.** Blob lengths and bundle
 element sizes are read straight off the wire and the decoders grew their buffer
@@ -116,6 +143,22 @@ not, widen `roundtrip.cpp` as well so the class is covered, not just the instanc
   there, so this is the most valuable thing to add next.
 - `roundtrip` does not yet generate `'r'`, `'m'` or `'t'` arguments; those are
   covered only by the fixed cases in `regressions`.
+- `'{...}'` takes the first alternative that fits and never revisits it, so
+  `"/{a,ab}c"` does not match `"/abc"`. After a star, alternatives of
+  different lengths can also leave a `{...}` placed too early: `"/***{ab,a}b"`
+  against `"/ab"`, `"/**{abc,b}*cd"` against `"/abcd"` and `"/*{ab,a}b"` against
+  `"/ab"` match under the specification and not here. The first two did at
+  b4150b6, only because the old search let a `{...}` take one character
+  whatever it matched; the third did not. An empty alternative never matches
+  either, and it ends the search, so the alternatives after it are never
+  tried: `"/a{b,}c"` does not match `"/ac"`, nor `"/a{,b}c"` `"/abc"`. A `{...}`
+  reports how many characters it took, and none reads as no match. `patterns`
+  pins all of these as they are, and its random check draws only alternatives
+  of one length, none empty, where taking the first that fits is exact.
+- A `*` in the handler's own address, `osc_match()`'s second argument, takes
+  the part of the pattern facing it without reading it, so a malformed part
+  matches it too: `osc_match("/[a", "/*")` returns 3, as at b4150b6. `patterns`
+  pins it.
 
 ## Provenance
 
