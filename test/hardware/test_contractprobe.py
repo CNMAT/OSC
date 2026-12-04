@@ -3,28 +3,33 @@
 
 contractprobe drives itself from what a board announces, so its logic can be
 exercised without a board -- by a fake that speaks the contract over a
-pseudo-terminal. Three fakes run here:
+pseudo-terminal. These fakes run here:
 
   * a CONFORMANT board, which must pass every check; its `/wii` is a
     Nunchuk's, seven ints and two floats, as ADDRESSES.md's `/wii <i|f>…`
-    and its wii fields table allow;
-  * a BROKEN board, which announces `/enq/imu 6` and then answers with three
-    ints. A probe that passes this one is not checking anything, so the
-    negative case is the real test of the test; and
-  * a board whose `/wii` carries a string, which no wii field is;
-  * a board with one encoder and one LED, their /enq lines without a count,
-    which must pass with the one pair of `/enc` values the contract had before
-    counts;
-  * a board that announces three encoders and answers one pair; and
-  * a board that announces four LEDs and does not echo `/s/l/0`.
-
-The conformant board announces three encoders and four LEDs (`/enq/enc 3`,
-`/enq/led 4`), so the counted forms are exercised on the passing path too.
+    and its wii fields table allow. It announces three encoders and four
+    LEDs (`/enq/enc 3`, `/enq/led 4`), so the counted forms are exercised on
+    the passing path too;
+  * two more that must pass: one encoder and one LED with their counts left
+    out, answering the one pair of `/enc` values the contract had before
+    counts; and one announcing `/enq/led 1`, which, having one LED, answers
+    only `/s/l`;
+  * BROKEN boards, each of which must be caught. A probe that passes one of
+    these is not checking anything, so the negative cases are the real test
+    of the test:
+      - `/enq/imu 6` announced, three ints answered;
+      - a `/wii` carrying a string, which no wii field is;
+      - three encoders announced and one pair answered; three announced and
+        four pairs answered; one encoder, its count left out, and two pairs
+        answered; an encoder count sent as a string;
+      - four LEDs, and `/s/l/0` not echoed; four LEDs, and `/s/l/0` echoed
+        on `/s/l`; an LED count sent as a string.
 
 Each broken board must fail on its own row, a FAIL line naming it, not
 merely exit non-zero.
 
-Run: python3 test/hardware/test_contractprobe.py     (no arguments, seconds)
+Run: python3 test/hardware/test_contractprobe.py     (no arguments; twelve
+cases, 157 s measured on 2026-12-04; mutants_contractprobe.py grades them)
 """
 
 import os
@@ -56,8 +61,12 @@ def f32(x):
 
 
 class FakeBoard(threading.Thread):
-    """Answers the contract over a pty master. `broken` names the one promise
-    it breaks: 'imu' or 'wii'."""
+    """Answers the contract over a pty master. `encs` and `leds` are the
+    counts its /enq lines announce; None leaves a count out, which means one.
+    `broken` names the one promise it breaks: 'imu', 'wii', 'enc' (one pair
+    answered), 'enc+' (a pair more than it has), 'encstr' (the encoder count
+    sent as a string), 'led' (no /s/l/<n> echo), 'led/s/l' (/s/l/<n> echoed
+    on /s/l) or 'ledstr' (the LED count sent as a string)."""
 
     daemon = True
 
@@ -67,6 +76,8 @@ class FakeBoard(threading.Thread):
         self.broken = broken
         self.encs = encs
         self.leds = leds
+        self.n_encs = 1 if encs is None else encs
+        self.n_leds = 1 if leds is None else leds
         self.seq = 0
         self.rate = 0
         self.stop_flag = False
@@ -85,8 +96,10 @@ class FakeBoard(threading.Thread):
                 ('/enq/rgb', (1,)),
                 ('/enq/buzz', ()),
                 ('/enq/wii', ('Nunchuk',)),
-                ('/enq/enc', (self.encs,) if self.encs != 1 else ()),
-                ('/enq/led', (self.leds,) if self.leds != 1 else ()),
+                ('/enq/enc', (str(self.n_encs),) if self.broken == 'encstr'
+                             else () if self.encs is None else (self.encs,)),
+                ('/enq/led', (str(self.n_leds),) if self.broken == 'ledstr'
+                             else () if self.leds is None else (self.leds,)),
                 ('/enq/touch', (240, 240))]      # passive: must be skipped
 
     def imu(self):
@@ -110,9 +123,11 @@ class FakeBoard(threading.Thread):
         if addr == '/s/l':
             return [('/s/l', tuple(args))]
         if addr.startswith('/s/l/'):
-            return [] if self.broken == 'led' else [(addr, tuple(args))]
+            if self.n_leds < 2 or self.broken == 'led':      # one LED answers only /s/l
+                return []
+            return [('/s/l' if self.broken == 'led/s/l' else addr, tuple(args))]
         if addr == '/enc':
-            pairs = 1 if self.broken == 'enc' else self.encs
+            pairs = {'enc': 1, 'enc+': self.n_encs + 1}.get(self.broken, self.n_encs)
             return [('/enc', tuple(v for i in range(pairs) for v in (i, 0)))]
         if addr == '/s/m':
             return [('/s/m', (int(time.time() * 1e6) & 0x7fffffff,))]
@@ -211,17 +226,31 @@ def run_case(label, broken, expect_fail, expect_text=None, encs=3, leds=4):
 
 
 if __name__ == '__main__':
-    good = run_case('conformant board must pass', broken=None, expect_fail=False)
-    bad = run_case('broken board must be caught', broken='imu', expect_fail=True,
-                   expect_text='/imu carries 6 value(s) as announced')
-    bad_wii = run_case('a /wii carrying a string must be caught', broken='wii', expect_fail=True,
-                       expect_text='every value is a i|f')
-    single = run_case('a one-encoder, one-LED board, counts left out, must pass', broken=None,
-                      expect_fail=False, encs=1, leds=1)
-    bad_enc = run_case('three encoders announced, one pair answered, must be caught', broken='enc',
-                       expect_fail=True, expect_text='/enc carries 6 value(s) as announced')
-    bad_led = run_case('/s/l/0 not echoed by a four-LED board must be caught', broken='led',
-                       expect_fail=True, expect_text='/s/l/0 0 echoed')
-    passed = good and bad and bad_wii and single and bad_enc and bad_led
-    print(f"\nself-test: {'PASS' if passed else 'FAIL'}")
+    results = [
+        run_case('conformant board must pass', broken=None, expect_fail=False),
+        run_case('broken board must be caught', broken='imu', expect_fail=True,
+                 expect_text='/imu carries 6 value(s) as announced'),
+        run_case('a /wii carrying a string must be caught', broken='wii', expect_fail=True,
+                 expect_text='every value is a i|f'),
+        run_case('a one-encoder, one-LED board, counts left out, must pass', broken=None,
+                 expect_fail=False, encs=None, leds=None),
+        run_case('/enq/led 1, only /s/l answered, must pass', broken=None,
+                 expect_fail=False, leds=1),
+        run_case('three encoders announced, one pair answered, must be caught', broken='enc',
+                 expect_fail=True, expect_text='/enc carries 6 value(s) as announced'),
+        run_case('three encoders announced, four pairs answered, must be caught', broken='enc+',
+                 expect_fail=True, expect_text='/enc carries 6 value(s) as announced'),
+        run_case('one encoder, count left out, two pairs answered, must be caught', broken='enc+',
+                 expect_fail=True, expect_text='/enc carries 2 value(s) as announced', encs=None),
+        run_case('an encoder count sent as a string must be caught', broken='encstr',
+                 expect_fail=True, expect_text='/enq/enc count is an int'),
+        run_case('/s/l/0 not echoed by a four-LED board must be caught', broken='led',
+                 expect_fail=True, expect_text='/s/l/0 0 echoed'),
+        run_case('/s/l/0 echoed on /s/l by a four-LED board must be caught', broken='led/s/l',
+                 expect_fail=True, expect_text='/s/l/0 0 echoed'),
+        run_case('an LED count sent as a string must be caught', broken='ledstr',
+                 expect_fail=True, expect_text='/enq/led count is an int'),
+    ]
+    passed = all(results)
+    print(f"\nself-test: {'PASS' if passed else 'FAIL'} ({sum(results)} of {len(results)} cases as expected)")
     sys.exit(0 if passed else 1)

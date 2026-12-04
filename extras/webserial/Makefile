@@ -6,7 +6,8 @@
 #                   under extras/python/, and the board-less oscuino.html here
 #   make check      fail if any generated file drifted from the template,
 #                   oscuino.html included
-#   make test       codec bytes, the capability model, per-board page wiring,
+#   make test       codec bytes, the capability model, the counted panels'
+#                   rows (test-render.mjs), per-board page wiring,
 #                   the CircuitPlayground, XIAO SAMD21 and KB2040 pairs, the
 #                   address-space contract, and that the Web Serial pages let
 #                   go of their port
@@ -45,6 +46,7 @@ check:
 test:
 	$(NODE) test/test-codec.mjs
 	$(NODE) test/test-panels.mjs
+	$(NODE) test/test-render.mjs
 	$(NODE) test/test-pages.mjs
 	$(NODE) test/test-cpx-contract.mjs
 	$(NODE) test/test-xiaosamd21-contract.mjs

@@ -81,6 +81,7 @@
   table.kv { border-collapse: collapse; }
   table.kv td { padding: 2px 12px 2px 0; }
   table.kv td.k { color: var(--dim); }
+  #encRows .bar { display: none; }   /* a position and a delta: no level to draw */
   canvas { background: #000; border: 4px solid #222; border-radius: 6px; max-width: 100%; display: block; }
   canvas.round { border-radius: 50%; }
   #camImg { max-width: 100%; border-radius: 6px; border: 1px solid var(--line); display: block; }
@@ -339,9 +340,9 @@ the browser</textarea>
   </div>
 
   <div class="panel cap" data-cap="enc" hidden>
-    <div class="ph"><label>enc</label></div>
-    <div class="row">
-      <span class="v" id="encV">&ndash;</span>
+    <div class="ph"><label>enc</label><span class="shape" id="encShape"></span></div>
+    <div class="row" style="align-items:flex-start">
+      <table class="kv" id="encRows"></table>
       <button id="encRead">/enc</button>
       <button id="encZero">/enc/zero</button>
     </div>
@@ -1284,6 +1285,7 @@ const SETUP = {
   cap(p) { const n = p[0] | 0 || 1; $("capShape").textContent = n + " pads"; vectorRows($("capRows"), indexLabels("pad", n), null, 0); },
   joy(p) { const n = p[0] | 0 || 2; $("joyShape").textContent = n + " axes"; vectorRows($("joyRows"), indexLabels("axis", n), null, 0); },
   pot(p) { const n = p[0] | 0 || 1; $("potShape").textContent = n + (n === 1 ? " pot" : " pots"); vectorRows($("potRows"), indexLabels("pot", n), null, 0); },
+  enc(p) { const n = p[0] | 0 || 1; $("encShape").textContent = n + (n === 1 ? " encoder" : " encoders"); vectorRows($("encRows"), indexLabels("enc", n), null, 0); },
   cam(p) { $("camShape").textContent = `${p[0] | 0} × ${p[1] | 0}`; },
   // The kind is the /enq line's parameter; its field names are in ADDRESSES.md's
   // "wii fields", so this generic page shows them by index.
@@ -1447,7 +1449,14 @@ const RENDER = {
   cap(m) { const v = m.values.cap; if (v) vectorRows($("capRows"), indexLabels("pad", v.length), v, Math.max(...v.map(Math.abs), 1), v.some(x => x < 0)); },
   joy(m) { const v = m.values.joy; if (v) vectorRows($("joyRows"), indexLabels("axis", v.length), v, Math.max(...v.map(Math.abs), 1), v.some(x => x < 0)); },
   pot(m) { const v = m.values.pot; if (v) vectorRows($("potRows"), indexLabels("pot", v.length), v, Math.max(...v.map(Math.abs), 1), v.some(x => x < 0)); },
-  enc(m) { const v = m.values.enc; if (v && v.length >= 2) $("encV").textContent = `position ${v[0]}  delta ${v[1]}`; },
+  // A position and a delta per encoder, in order: one row each, no bar.
+  enc(m) {
+    const v = m.values.enc;
+    if (!v || v.length < 2) return;
+    const n = v.length >> 1;
+    vectorRows($("encRows"), indexLabels("enc", n),
+               Array.from({ length: n }, (_, i) => `position ${v[2 * i]}  delta ${v[2 * i + 1]}`), 0);
+  },
   rtc(m) {
     const v = m.values.rtc;
     if (!v || v.length < 6) return;

@@ -46,8 +46,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 #   'enq'    -- as many as the /enq line's first parameter said
 #   'enq1'   -- same, defaulting to 1 when the /enq line carries no shape
 #   'enq2'   -- two for each one the /enq line's first parameter counts,
-#               one when it carries no shape (enc: a position and a delta
-#               per encoder)
+#               and two when it carries no shape, which counts one (enc: a
+#               position and a delta per encoder)
 #   'min'    -- at least that many (the tuple's second element)
 CAPS = {
     'btn':   dict(ask='/btn',   reply='/btn',   tag='i', n='enq'),
@@ -259,6 +259,9 @@ def main():
         say("\nAnnounced capabilities")
     for capname in sorted(enq):
         shape = enq[capname]
+        # Where the contract makes the first /enq parameter a count, it is an
+        # int: taken as it comes, '4' > 1 raises and 2 * '7' is '77'.
+        count_ok = not shape or (isinstance(shape[0], int) and not isinstance(shape[0], bool))
         if capname in CAPS:
             spec = CAPS[capname]
             r = ask([(spec['ask'], ())])
@@ -267,6 +270,9 @@ def main():
                 continue
             a = got[0][1]
             want = spec['n']
+            if want in ('enq', 'enq1', 'enq2') and not count_ok:
+                check(f"  /enq/{capname} count is an int", False, shape)
+                want = None
             if want == 'enq':
                 want = shape[0] if shape else None
             elif want == 'enq1':
@@ -296,11 +302,14 @@ def main():
             check(f"{act['addr']} {' '.join(map(str, act['args']))} echoed on "
                   f"{act['reply']} ({act['note']})",
                   any(m[0] == act['reply'] for m in r), r)
-            if capname == 'led' and shape and shape[0] > 1:
-                # one of several plain LEDs: /s/l/<n>, echoed on its own address
-                r = ask([('/s/l/0', (0,))], wait=0.6)
-                check(f"/s/l/0 0 echoed on /s/l/0 (one of {shape[0]} LEDs)",
-                      any(m[0] == '/s/l/0' and m[1] == [0] for m in r), r)
+            if capname == 'led' and shape:
+                if not count_ok:
+                    check("/enq/led count is an int", False, shape)
+                elif shape[0] > 1:
+                    # one of several plain LEDs: /s/l/<n>, echoed on its own address
+                    r = ask([('/s/l/0', (0,))], wait=0.6)
+                    check(f"/s/l/0 0 echoed on /s/l/0 (one of {shape[0]} LEDs)",
+                          any(m[0] == '/s/l/0' and m[1] == [0] for m in r), r)
         elif capname in MOVING:
             if '--actuate' in flags:
                 addr = f'/{capname}/0'
