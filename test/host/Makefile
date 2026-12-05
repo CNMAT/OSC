@@ -11,8 +11,9 @@
 # The suites:
 #   vectors      encodes 26 packets and checks them against oracle.py, an OSC
 #                1.0 decoder written from the spec that shares no code with the
-#                library. This is the only check that is independent of the
-#                implementation; everything else verifies self-consistency.
+#                library. With the matcher written from the spec in patterns,
+#                these are the checks independent of the implementation;
+#                everything else verifies self-consistency.
 #   roundtrip    20000 pseudo-random messages (fixed seed, so failures are
 #                reproducible) encoded and decoded back. This found three of the
 #                bugs regressions.cpp now pins.
@@ -23,7 +24,12 @@
 #                Only meaningful under `make asan`.
 #   copygrowth   copy/assignment semantics and the geometric data-array growth.
 #   patterns     address-pattern semantics, so hardening OSCMatch.c can be shown
-#                not to have changed what matches.
+#                not to have changed what matches; and 100000 random patterns
+#                against a matcher written from the OSC 1.0 spec. stars/ holds
+#                its timing bench and mutation grading, run by hand.
+#   starswitches OSCMatch.c built as C with its two star switches off, one at
+#                a time and both: each must turn off its own count of stars and
+#                no other.
 #   dos          attacker-controlled length fields must not grow the buffer
 #                without bound.
 #   sliptcp      SLIP over TCP against a stub Client: framing, escaping,
@@ -97,6 +103,7 @@ run: $(TESTS) alloc/setfail mustfail std11
 	@echo "== harden";      set -o pipefail; ./harden      | tail -2
 	@echo "== copygrowth"; set -o pipefail; ./copygrowth | tail -2
 	@echo "== patterns";   set -o pipefail; ./patterns   | tail -1
+	@echo "== starswitches"; python3 starswitches.py
 	@echo "== dos";        set -o pipefail; ./dos        | tail -1
 	@echo "== sliptcp";    set -o pipefail; ./sliptcp    | tail -1
 	@echo "== slipframes"; set -o pipefail; ./slipframes | tail -1

@@ -1,0 +1,210 @@
+Bench runs behind the table in README.md, which `python3 table.py` derives
+from this file. Measured on 2026-12-03. "after" is this change's OSCMatch.c,
+"before" the one at b4150b6, both built as README.md says: OSCMatch.c with
+cc -std=c99 -O1, bench.cpp with c++ -std=c++11 -O1. Four runs of each,
+alternating after and before, one after another, with a budget of 30 s a call.
+At the start another session's process held one of the ten cores at about
+98%; the load average was 4.6 then and 4.0 at the end (the lines below). No
+board was measured.
+
+machine: Apple M5, macOS 26.2
+cc: Apple clang version 21.0.0 (clang-2100.1.1.101)
+cores: 10; load at start: 4.63 4.15 4.27
+busiest processes at start:
+   98.3 (a build in another project on this machine; its path is left out)
+    9.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+    6.6 /System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsExtension
+
+== after (this change), run 1
+compiler: Apple LLVM 21.0.0 (clang-2100.1.1.101), optimised; budget 30 s a call
+one match, pattern against address; r is osc_match()'s return
+  "/display/x" vs "/display/y", no star         r=0      21.908 ns  (9155431 calls)
+  "/*" + 1000 'a' + "b" vs "/" + 1000 'a'       r=0       1.332 ms  (162 calls)
+  "/" + 1 '*' + "z" vs /display                 r=0      23.553 ns  (8461885 calls)
+  "/" + 2 '*' + "z" vs /display                 r=0      24.809 ns  (8107632 calls)
+  "/" + 3 '*' + "z" vs /display                 r=0      25.034 ns  (7951021 calls)
+  "/" + 5 '*' + "z" vs /display                 r=0      25.588 ns  (7780639 calls)
+  "/" + 10 '*' + "z" vs /display                r=0      27.784 ns  (7252295 calls)
+  "/" + 15 '*' + "z" vs /display                r=0      29.164 ns  (6748216 calls)
+  "/" + 20 '*' + "z" vs /display                r=0      32.012 ns  (7000001 calls)
+  "/" + 25 '*' + "z" vs /display                r=0      33.051 ns  (5948501 calls)
+  "/" + 30 '*' + "z" vs /display                r=0      37.492 ns  (5385010 calls)
+  "/" + 35 '*' + "z" vs /display                r=0      38.260 ns  (5095882 calls)
+  "/" + 40 '*' + "z" vs /display                r=0      42.514 ns  (4770613 calls)
+  "/" + 50 '*' + "z" vs /display                r=0      48.487 ns  (4300780 calls)
+  "/" + 60 '*' + "z" vs /display                r=0      52.761 ns  (3674435 calls)
+  "/" + 70 '*' + "z" vs /display                r=0      61.999 ns  (3329665 calls)
+  "/" + 80 '*' + "z" vs /display                r=0      59.287 ns  (3224088 calls)
+  "/" + 100 '*' + "z" vs /display               r=0      70.549 ns  (2727319 calls)
+  "/" + 400 '*' + "z" vs /display               r=0     197.268 ns  (967759 calls)
+  "/" + 4000 '*' + "z" vs /display              r=0       1.908 us  (110086 calls)
+  "/" + "*a" x 100 + "*b" vs "/" + 32 'a'       r=0      96.286 ns  (2056969 calls)
+  "/***" + 1000 'a' + "b" vs "/" + 1000 'a'     r=0       1.067 ms  (189 calls)
+
+== before (b4150b6), run 1
+compiler: Apple LLVM 21.0.0 (clang-2100.1.1.101), optimised; budget 30 s a call
+one match, pattern against address; r is osc_match()'s return
+  "/display/x" vs "/display/y", no star         r=0      19.811 ns  (9985331 calls)
+  "/*" + 1000 'a' + "b" vs "/" + 1000 'a'       r=0     506.374 ns  (377005 calls)
+  "/" + 1 '*' + "z" vs /display                 r=0       8.194 ns  (22961583 calls)
+  "/" + 2 '*' + "z" vs /display                 r=0       8.194 ns  (22756784 calls)
+  "/" + 3 '*' + "z" vs /display                 r=0     291.208 ns  (709646 calls)
+  "/" + 5 '*' + "z" vs /display                 r=0       1.895 us  (105751 calls)
+  "/" + 10 '*' + "z" vs /display                r=0      40.458 us  (4923 calls)
+  "/" + 15 '*' + "z" vs /display                r=0     311.708 us  (652 calls)
+  "/" + 20 '*' + "z" vs /display                r=0       1.488 ms  (134 calls)
+  "/" + 25 '*' + "z" vs /display                r=0       5.990 ms  (32 calls)
+  "/" + 30 '*' + "z" vs /display                r=0      15.764 ms  (14 calls)
+  "/" + 35 '*' + "z" vs /display                r=0      39.500 ms  (7 calls)
+  "/" + 40 '*' + "z" vs /display                r=0      88.597 ms  (6 calls)
+  "/" + 50 '*' + "z" vs /display                r=0     361.634 ms  (3 calls)
+  "/" + 60 '*' + "z" vs /display                r=0       1.174 s   (3 calls)
+  "/" + 70 '*' + "z" vs /display                r=0       3.270 s   (3 calls)
+  "/" + 80 '*' + "z" vs /display                r=0       8.520 s   (3 calls)
+  "/" + 100 '*' + "z" vs /display                over budget, stopped
+
+== after (this change), run 2
+compiler: Apple LLVM 21.0.0 (clang-2100.1.1.101), optimised; budget 30 s a call
+one match, pattern against address; r is osc_match()'s return
+  "/display/x" vs "/display/y", no star         r=0      21.974 ns  (8949061 calls)
+  "/*" + 1000 'a' + "b" vs "/" + 1000 'a'       r=0       1.131 ms  (165 calls)
+  "/" + 1 '*' + "z" vs /display                 r=0      23.910 ns  (8244622 calls)
+  "/" + 2 '*' + "z" vs /display                 r=0      25.247 ns  (8000001 calls)
+  "/" + 3 '*' + "z" vs /display                 r=0      25.327 ns  (7804433 calls)
+  "/" + 5 '*' + "z" vs /display                 r=0      25.454 ns  (7750063 calls)
+  "/" + 10 '*' + "z" vs /display                r=0      27.413 ns  (7110223 calls)
+  "/" + 15 '*' + "z" vs /display                r=0      28.866 ns  (6864570 calls)
+  "/" + 20 '*' + "z" vs /display                r=0      31.387 ns  (6317308 calls)
+  "/" + 25 '*' + "z" vs /display                r=0      32.664 ns  (6071689 calls)
+  "/" + 30 '*' + "z" vs /display                r=0      34.934 ns  (5686767 calls)
+  "/" + 35 '*' + "z" vs /display                r=0      36.029 ns  (5457292 calls)
+  "/" + 40 '*' + "z" vs /display                r=0      38.153 ns  (5168164 calls)
+  "/" + 50 '*' + "z" vs /display                r=0      41.919 ns  (4734472 calls)
+  "/" + 60 '*' + "z" vs /display                r=0      49.542 ns  (3987558 calls)
+  "/" + 70 '*' + "z" vs /display                r=0      53.547 ns  (3686383 calls)
+  "/" + 80 '*' + "z" vs /display                r=0      58.344 ns  (3385208 calls)
+  "/" + 100 '*' + "z" vs /display               r=0      70.605 ns  (2782858 calls)
+  "/" + 400 '*' + "z" vs /display               r=0     196.559 ns  (1000273 calls)
+  "/" + 4000 '*' + "z" vs /display              r=0       1.632 us  (121096 calls)
+  "/" + "*a" x 100 + "*b" vs "/" + 32 'a'       r=0     100.255 ns  (2047821 calls)
+  "/***" + 1000 'a' + "b" vs "/" + 1000 'a'     r=0       1.081 ms  (185 calls)
+
+== before (b4150b6), run 2
+compiler: Apple LLVM 21.0.0 (clang-2100.1.1.101), optimised; budget 30 s a call
+one match, pattern against address; r is osc_match()'s return
+  "/display/x" vs "/display/y", no star         r=0      23.683 ns  (8365226 calls)
+  "/*" + 1000 'a' + "b" vs "/" + 1000 'a'       r=0     631.010 ns  (315501 calls)
+  "/" + 1 '*' + "z" vs /display                 r=0       8.324 ns  (24000001 calls)
+  "/" + 2 '*' + "z" vs /display                 r=0       8.224 ns  (24066327 calls)
+  "/" + 3 '*' + "z" vs /display                 r=0     273.251 ns  (724693 calls)
+  "/" + 5 '*' + "z" vs /display                 r=0       1.793 us  (110401 calls)
+  "/" + 10 '*' + "z" vs /display                r=0      41.516 us  (4716 calls)
+  "/" + 15 '*' + "z" vs /display                r=0     321.292 us  (625 calls)
+  "/" + 20 '*' + "z" vs /display                r=0       1.573 ms  (129 calls)
+  "/" + 25 '*' + "z" vs /display                r=0       5.236 ms  (39 calls)
+  "/" + 30 '*' + "z" vs /display                r=0      15.539 ms  (14 calls)
+  "/" + 35 '*' + "z" vs /display                r=0      39.870 ms  (7 calls)
+  "/" + 40 '*' + "z" vs /display                r=0      90.532 ms  (6 calls)
+  "/" + 50 '*' + "z" vs /display                r=0     364.440 ms  (3 calls)
+  "/" + 60 '*' + "z" vs /display                r=0       1.188 s   (3 calls)
+  "/" + 70 '*' + "z" vs /display                r=0       3.343 s   (3 calls)
+  "/" + 80 '*' + "z" vs /display                r=0       8.458 s   (3 calls)
+  "/" + 100 '*' + "z" vs /display                over budget, stopped
+
+== after (this change), run 3
+compiler: Apple LLVM 21.0.0 (clang-2100.1.1.101), optimised; budget 30 s a call
+one match, pattern against address; r is osc_match()'s return
+  "/display/x" vs "/display/y", no star         r=0      21.859 ns  (9125719 calls)
+  "/*" + 1000 'a' + "b" vs "/" + 1000 'a'       r=0       1.068 ms  (186 calls)
+  "/" + 1 '*' + "z" vs /display                 r=0      24.263 ns  (8035350 calls)
+  "/" + 2 '*' + "z" vs /display                 r=0      24.991 ns  (7862035 calls)
+  "/" + 3 '*' + "z" vs /display                 r=0      25.605 ns  (7649846 calls)
+  "/" + 5 '*' + "z" vs /display                 r=0      26.037 ns  (7649846 calls)
+  "/" + 10 '*' + "z" vs /display                r=0      27.711 ns  (7095684 calls)
+  "/" + 15 '*' + "z" vs /display                r=0      30.467 ns  (6623629 calls)
+  "/" + 20 '*' + "z" vs /display                r=0      31.659 ns  (6182455 calls)
+  "/" + 25 '*' + "z" vs /display                r=0      34.656 ns  (5807915 calls)
+  "/" + 30 '*' + "z" vs /display                r=0      34.963 ns  (5645953 calls)
+  "/" + 35 '*' + "z" vs /display                r=0      36.021 ns  (5448827 calls)
+  "/" + 40 '*' + "z" vs /display                r=0      37.892 ns  (5211649 calls)
+  "/" + 50 '*' + "z" vs /display                r=0      41.738 ns  (4758586 calls)
+  "/" + 60 '*' + "z" vs /display                r=0      49.096 ns  (4035746 calls)
+  "/" + 70 '*' + "z" vs /display                r=0      52.451 ns  (3791053 calls)
+  "/" + 80 '*' + "z" vs /display                r=0      56.494 ns  (3529772 calls)
+  "/" + 100 '*' + "z" vs /display               r=0      71.215 ns  (2760105 calls)
+  "/" + 400 '*' + "z" vs /display               r=0     198.094 ns  (1008001 calls)
+  "/" + 4000 '*' + "z" vs /display              r=0       1.604 us  (123616 calls)
+  "/" + "*a" x 100 + "*b" vs "/" + 32 'a'       r=0      90.394 ns  (2180361 calls)
+  "/***" + 1000 'a' + "b" vs "/" + 1000 'a'     r=0       1.072 ms  (185 calls)
+
+== before (b4150b6), run 3
+compiler: Apple LLVM 21.0.0 (clang-2100.1.1.101), optimised; budget 30 s a call
+one match, pattern against address; r is osc_match()'s return
+  "/display/x" vs "/display/y", no star         r=0      20.284 ns  (9679841 calls)
+  "/*" + 1000 'a' + "b" vs "/" + 1000 'a'       r=0     507.346 ns  (379906 calls)
+  "/" + 1 '*' + "z" vs /display                 r=0       8.329 ns  (23841732 calls)
+  "/" + 2 '*' + "z" vs /display                 r=0       8.968 ns  (21540037 calls)
+  "/" + 3 '*' + "z" vs /display                 r=0     271.453 ns  (728876 calls)
+  "/" + 5 '*' + "z" vs /display                 r=0       1.815 us  (108797 calls)
+  "/" + 10 '*' + "z" vs /display                r=0      38.941 us  (4951 calls)
+  "/" + 15 '*' + "z" vs /display                r=0     320.458 us  (611 calls)
+  "/" + 20 '*' + "z" vs /display                r=0       1.520 ms  (132 calls)
+  "/" + 25 '*' + "z" vs /display                r=0       5.480 ms  (38 calls)
+  "/" + 30 '*' + "z" vs /display                r=0      15.813 ms  (14 calls)
+  "/" + 35 '*' + "z" vs /display                r=0      40.015 ms  (7 calls)
+  "/" + 40 '*' + "z" vs /display                r=0      90.885 ms  (6 calls)
+  "/" + 50 '*' + "z" vs /display                r=0     366.465 ms  (3 calls)
+  "/" + 60 '*' + "z" vs /display                r=0       1.189 s   (3 calls)
+  "/" + 70 '*' + "z" vs /display                r=0       3.306 s   (3 calls)
+  "/" + 80 '*' + "z" vs /display                r=0       8.524 s   (3 calls)
+  "/" + 100 '*' + "z" vs /display                over budget, stopped
+
+== after (this change), run 4
+compiler: Apple LLVM 21.0.0 (clang-2100.1.1.101), optimised; budget 30 s a call
+one match, pattern against address; r is osc_match()'s return
+  "/display/x" vs "/display/y", no star         r=0      22.415 ns  (8853417 calls)
+  "/*" + 1000 'a' + "b" vs "/" + 1000 'a'       r=0       1.121 ms  (181 calls)
+  "/" + 1 '*' + "z" vs /display                 r=0      24.586 ns  (8066167 calls)
+  "/" + 2 '*' + "z" vs /display                 r=0      25.781 ns  (7764851 calls)
+  "/" + 3 '*' + "z" vs /display                 r=0      25.687 ns  (7804433 calls)
+  "/" + 5 '*' + "z" vs /display                 r=0      27.325 ns  (7376141 calls)
+  "/" + 10 '*' + "z" vs /display                r=0      29.580 ns  (6662321 calls)
+  "/" + 15 '*' + "z" vs /display                r=0      31.875 ns  (6252394 calls)
+  "/" + 20 '*' + "z" vs /display                r=0      35.223 ns  (5662091 calls)
+  "/" + 25 '*' + "z" vs /display                r=0      37.054 ns  (5377815 calls)
+  "/" + 30 '*' + "z" vs /display                r=0      40.304 ns  (4963365 calls)
+  "/" + 35 '*' + "z" vs /display                r=0      42.597 ns  (4698331 calls)
+  "/" + 40 '*' + "z" vs /display                r=0      43.306 ns  (4553767 calls)
+  "/" + 50 '*' + "z" vs /display                r=0      47.249 ns  (4223436 calls)
+  "/" + 60 '*' + "z" vs /display                r=0      56.837 ns  (3487129 calls)
+  "/" + 70 '*' + "z" vs /display                r=0      62.123 ns  (3210006 calls)
+  "/" + 80 '*' + "z" vs /display                r=0      69.447 ns  (2903328 calls)
+  "/" + 100 '*' + "z" vs /display               r=0      79.405 ns  (2511373 calls)
+  "/" + 400 '*' + "z" vs /display               r=0     234.167 ns  (864001 calls)
+  "/" + 4000 '*' + "z" vs /display              r=0       1.928 us  (102202 calls)
+  "/" + "*a" x 100 + "*b" vs "/" + 32 'a'       r=0      93.733 ns  (2095101 calls)
+  "/***" + 1000 'a' + "b" vs "/" + 1000 'a'     r=0       1.089 ms  (184 calls)
+
+== before (b4150b6), run 4
+compiler: Apple LLVM 21.0.0 (clang-2100.1.1.101), optimised; budget 30 s a call
+one match, pattern against address; r is osc_match()'s return
+  "/display/x" vs "/display/y", no star         r=0      20.985 ns  (9316001 calls)
+  "/*" + 1000 'a' + "b" vs "/" + 1000 'a'       r=0     538.761 ns  (359671 calls)
+  "/" + 1 '*' + "z" vs /display                 r=0       8.139 ns  (24721967 calls)
+  "/" + 2 '*' + "z" vs /display                 r=0       7.934 ns  (23443463 calls)
+  "/" + 3 '*' + "z" vs /display                 r=0     275.669 ns  (708097 calls)
+  "/" + 5 '*' + "z" vs /display                 r=0       1.828 us  (107683 calls)
+  "/" + 10 '*' + "z" vs /display                r=0      43.589 us  (4555 calls)
+  "/" + 15 '*' + "z" vs /display                r=0     337.000 us  (593 calls)
+  "/" + 20 '*' + "z" vs /display                r=0       1.597 ms  (124 calls)
+  "/" + 25 '*' + "z" vs /display                r=0       5.599 ms  (36 calls)
+  "/" + 30 '*' + "z" vs /display                r=0      15.801 ms  (14 calls)
+  "/" + 35 '*' + "z" vs /display                r=0      43.934 ms  (6 calls)
+  "/" + 40 '*' + "z" vs /display                r=0      93.508 ms  (6 calls)
+  "/" + 50 '*' + "z" vs /display                r=0     378.720 ms  (3 calls)
+  "/" + 60 '*' + "z" vs /display                r=0       1.224 s   (3 calls)
+  "/" + 70 '*' + "z" vs /display                r=0       3.438 s   (3 calls)
+  "/" + 80 '*' + "z" vs /display                r=0       8.467 s   (3 calls)
+  "/" + 100 '*' + "z" vs /display                over budget, stopped
+exit=0
+load at end: 3.96 3.86 4.07

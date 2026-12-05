@@ -5,9 +5,12 @@
 // Build and run with `make` in this directory.
 
 #include "OSCBundle.h"
+#include "OSCMatch.h"
 #include <limits.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 unsigned long millis(void) { return 0; }
 unsigned long micros(void) { return 0; }
@@ -387,6 +390,158 @@ static void blobWideLength() {
             m.getBlobLength(0) == 2 && m.getBlobLength(1) == 3); }
 }
 
+// what a board holds after decoding a message with this address off the wire
+static void receive(OSCMessage &in, const char *addr) {
+    Cap c; OSCMessage o(addr); o.send(c); in.fill(c.b, c.n);
+}
+
+// ---------------------------------------------------------------------------
+// A part of a received address with three or more '*' went to a recursive
+// search that tried every way of sharing the handler's characters out among
+// the stars, remembering nothing: 2*C(n+k, k) - 1 calls for k stars against n
+// characters, one level deeper for each character. The address the client
+// sends is the pattern osc_match() works through, so the client chose k:
+// eighty stars against "/display" took 8.5 s on an Apple M5 (stars/README.md),
+// and no board was measured. Each case below gets two seconds, under ASan
+// too; before the fix the first had not finished in that time.
+// ---------------------------------------------------------------------------
+static const char *volatile timedCase = "";
+static volatile size_t timedLen = 0;
+static void tooSlow(int) {
+    // a signal handler, so write() and _exit() only
+    static const char head[] = "  FAIL still matching after 2 s: ";
+    if (write(1, head, sizeof head - 1) < 0 || write(1, timedCase, timedLen) < 0 ||
+        write(1, "\n", 1) < 0) {}
+    _exit(1);
+}
+static void timed(const char *name) {
+    fflush(stdout);
+    timedCase = name; timedLen = strlen(name);
+    signal(SIGALRM, tooSlow);
+    alarm(2);
+}
+static void untimed() { alarm(0); }
+static bool routed = false;
+static void onRoute(OSCMessage &, int) { routed = true; }
+
+static void manyStarsTakeBoundedTime() {
+    printf("many stars in one part take bounded time\n");
+    static char addr[4100];
+    char name[80];
+    const int ks[] = {80, 400};     // 400 fits AVR's 512-byte OSC_MAX_INCOMING
+    for (int i = 0; i < 2; i++) {
+        int k = ks[i];
+        addr[0] = '/'; memset(addr + 1, '*', k); strcpy(addr + 1 + k, "z");
+        OSCMessage miss; receive(miss, addr);
+        addr[1 + k] = 'y';
+        OSCMessage hit; receive(hit, addr);
+        snprintf(name, sizeof name, "\"/\", %d '*', \"z\": /display refuses it", k);
+        timed(name);
+        bool full = miss.fullMatch("/display");
+        int part = miss.match("/display");
+        routed = false; miss.route("/display", onRoute);
+        untimed();
+        check(name, !miss.hasError() && !full && part == 0 && !routed);
+        snprintf(name, sizeof name, "\"/\", %d '*', \"y\": /display takes it", k);
+        timed(name);
+        full = hit.fullMatch("/display");
+        untimed();
+        check(name, !hit.hasError() && full);
+    }
+    {   // every '*' could take any of the 'a's, and the old search tried each way
+        char a32[34] = "/"; memset(a32 + 1, 'a', 32); a32[33] = 0;
+        char *p = addr; *p++ = '/';
+        for (int i = 0; i < 100; i++) { *p++ = '*'; *p++ = 'a'; }
+        strcpy(p, "*b");
+        OSCMessage in; receive(in, addr);
+        snprintf(name, sizeof name, "\"/\", \"*a\" x 100, \"*b\": \"/\" + 32 'a' refuses it");
+        timed(name);
+        bool full = in.fullMatch(a32);
+        untimed();
+        check(name, !in.hasError() && !full);
+    }
+    {   // a host build's OSC_MAX_INCOMING is 4096
+        addr[0] = '/'; memset(addr + 1, '*', 4000); strcpy(addr + 4001, "z");
+        int po = 0, ao = 0;
+        snprintf(name, sizeof name, "osc_match: \"/\", 4000 '*', \"z\" against /display");
+        timed(name);
+        int r = osc_match(addr, "/display", &po, &ao);
+        untimed();
+        check(name, r == 0);
+    }
+    {   // the new search's slowest shape: a long run after the last star backs up
+        // once per character of the handler's part and rescans what is left,
+        // 1001*1002/2 + 3 = 501504 steps here. Quadratic in the handler's part,
+        // which the board's own code chooses, and linear in the client's.
+        static char a1000[1002];
+        a1000[0] = '/'; memset(a1000 + 1, 'a', 1000); a1000[1001] = 0;
+        addr[0] = '/'; memset(addr + 1, '*', 3); memset(addr + 4, 'a', 1000); strcpy(addr + 1004, "b");
+        int po = 0, ao = 0;
+        snprintf(name, sizeof name, "osc_match: \"/***\", 1000 'a', \"b\" against \"/\" + 1000 'a'");
+        timed(name);
+        int r = osc_match(addr, a1000, &po, &ao);
+        untimed();
+        check(name, r == 0);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// A '*' at the end of a received address did not match nothing: "/s/l*" did
+// not reach dispatch("/s/l"), though "/s/l*x" reached "/s/lx". osc_match()
+// stopped when the handler's address ran out with the pattern on the '*', and
+// returned ADDRESS_COMPLETE without PATTERN_COMPLETE. OSC 1.0: "'*' in the OSC
+// Address Pattern matches any sequence of zero or more characters".
+// ---------------------------------------------------------------------------
+static int dispatched = 0;
+static void onDispatch(OSCMessage &) { dispatched++; }
+static int routedAt = -1;
+static void atOffset(OSCMessage &, int offset) { routedAt = offset; }
+static void trailingStarMatchesNothing() {
+    printf("a trailing '*' matches nothing\n");
+    { OSCMessage in; receive(in, "/s/l*");
+      dispatched = 0; in.dispatch("/s/l", onDispatch);
+      check("/s/l* reaches dispatch(\"/s/l\")", in.fullMatch("/s/l") && dispatched == 1);
+      routedAt = -1; in.route("/s", atOffset);
+      check("route(\"/s\") at offset 2, and there /l* matches /l",
+            routedAt == 2 && in.fullMatch("/l", routedAt)); }
+    { OSCMessage in; receive(in, "/l**");
+      check("/l** matches /l", in.fullMatch("/l")); }
+    { OSCMessage in; receive(in, "/l*/x");
+      check("/l*/x routes through /l, leaving /x", in.match("/l") == 3); }
+    { OSCMessage in; receive(in, "/l*x");
+      check("/l*x still matches /lx, and not /l", in.fullMatch("/lx") && !in.fullMatch("/l")); }
+    { OSCMessage in; receive(in, "/l*");
+      check("/l* still refuses /m and /", !in.fullMatch("/m") && !in.fullMatch("/")); }
+}
+
+// ---------------------------------------------------------------------------
+// A part of a received address with one '*' or two went to code of its own,
+// which walked the part backwards from its end. Since 00ae88c a [...] or
+// {...} after the last '*' never matched there, so "/*[ab]" did not reach
+// dispatch("/xa"); and two stars could not both match nothing ("/**b" and
+// "/b"). Separately, a '?' or a '[!...]' took a '/' of the handler's address,
+// so "/a?b" reached dispatch("/a/b"), a handler with one more part; and the
+// scan for a ']' crossed a '/' of the received address, so "/[a/]x", two
+// malformed parts, reached dispatch("/ax").
+// ---------------------------------------------------------------------------
+static void fewStarsAndSlashes() {
+    printf("one or two stars, and a '/' only for a '/'\n");
+    { OSCMessage in; receive(in, "/*[ab]");
+      dispatched = 0; in.dispatch("/xa", onDispatch);
+      check("/*[ab] reaches dispatch(\"/xa\")", dispatched == 1); }
+    { OSCMessage in; receive(in, "/**b");
+      check("/**b matches /b", in.fullMatch("/b")); }
+    { OSCMessage in; receive(in, "/a?b");
+      dispatched = 0; in.dispatch("/a/b", onDispatch);
+      check("/a?b does not reach dispatch(\"/a/b\"), and still matches /axb",
+            dispatched == 0 && in.fullMatch("/axb")); }
+    { OSCMessage in; receive(in, "/a[!x]b");
+      check("/a[!x]b does not match /a/b", !in.fullMatch("/a/b")); }
+    { OSCMessage in; receive(in, "/[a/]x");
+      dispatched = 0; in.dispatch("/ax", onDispatch);
+      check("/[a/]x does not reach dispatch(\"/ax\")", dispatched == 0); }
+}
+
 int main() {
     zeroByteTypesDecode();
     paddingAfterZeroByteType();
@@ -400,6 +555,9 @@ int main() {
     blobSetKeepsTheRest();
     blobNegativeLength();
     blobWideLength();
+    trailingStarMatchesNothing();
+    fewStarsAndSlashes();
+    manyStarsTakeBoundedTime();     // last: if a case runs out of time it ends the run
     printf("\n%s\n", failures ? "FAILURES" : "all regression tests passed");
     return failures ? 1 : 0;
 }
