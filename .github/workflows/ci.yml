@@ -85,7 +85,9 @@ jobs:
             sketches: SerialSendMessage SerialReceive SerialEcho PatternMatching
           - name: esp32c6 xiao (serial, wifi, ble)
             fqbn: esp32:esp32:XIAO_ESP32C6
-            core: esp32:esp32
+            # pinned: XiaoC6ExpBLE uses the 3.x BLE library (BLEDevice.h,
+            # callback classes); core 4.0.0 replaced it with BLE.h and a new API
+            core: esp32:esp32@3.3.12
             url: https://espressif.github.io/arduino-esp32/package_esp32_index.json
             libs: '"Adafruit SSD1306" "Adafruit GFX Library" "Adafruit BusIO" "I2C BM8563 RTC"'
             sketches: XiaoC6ExpOscuino XiaoC6ExpWiFi XiaoC6ExpBLE
