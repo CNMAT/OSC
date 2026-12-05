@@ -25,9 +25,13 @@ something. Whoever is at the bench can act whenever they like; there is no
 window to miss and nothing to synchronise. Say the instruction in whatever
 channel the person actually reads.
 
-It reports what changed, not merely whether it changed: for /enc it names the
-direction of the first motion, which is what settles whether clockwise counts
-up on this board.
+It reports what changed, not merely whether it changed. With --dir it names
+the direction of the first motion, which is what settles whether clockwise
+counts up on this board. A one-value reply (/light, a one-pot /pot) moves as
+that value; an /enc reply is a position and a delta per encoder, so it moves
+as the positions do, and the report names the first encoder whose position
+changed, counted from 0 in the reply's order (the lowest-numbered, if
+several changed between the same two replies), and which way it went.
 """
 
 import importlib.util
@@ -50,6 +54,23 @@ def load(port):
     finally:
         sys.argv = saved
     return mod
+
+
+def first_motion(addr, vals):
+    """The first change in a run of replies, as (unit, step), or None if
+    nothing changed. /enc carries a position and a delta per encoder: the
+    positions, v[0::2], are compared, and unit is the lowest-numbered encoder
+    whose position changed in the first reply where any did. Anything else
+    counts only its one-value replies, and unit is None."""
+    if addr == "/enc":
+        seq = [v[0::2] for v in vals]
+    else:
+        seq = [v for v in vals if len(v) == 1]
+    for before, after in zip(seq, seq[1:]):
+        for i, (x, y) in enumerate(zip(before, after)):
+            if y != x:
+                return (i if addr == "/enc" else None), y - x
+    return None
 
 
 def main():
@@ -126,13 +147,13 @@ def main():
         scalars = [v[0] for v in vals if len(v) == 1]
         span = f", values {min(scalars)}..{max(scalars)}" if scalars else ""
         print(f"{a}: {len(vals)} samples{span} -- MOVED")
-        if direction and scalars:
-            moves = [b - x for x, b in zip(scalars, scalars[1:]) if b != x]
-            if moves:
-                first = "UP" if moves[0] > 0 else "DOWN"
-                print(f"      first motion counted {first} -- so the direction "
-                      f"you were asked for is "
-                      f"{'positive' if moves[0] > 0 else 'NEGATIVE'}")
+        motion = first_motion(a, vals) if direction else None
+        if motion:
+            unit, step = motion
+            what = "first motion" + ("" if unit is None else f": encoder {unit}")
+            print(f"      {what} counted {'UP' if step > 0 else 'DOWN'} -- so the "
+                  f"direction you were asked for is "
+                  f"{'positive' if step > 0 else 'NEGATIVE'}")
     if rc:
         print("VERDICT: nothing moved. Either it was not touched, or the pin or "
               "address is wrong.\n         A uniform negative is the apparatus "

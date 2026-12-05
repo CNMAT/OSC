@@ -7,7 +7,8 @@
 #   make check      fail if any generated file drifted from the template,
 #                   oscuino.html included
 #   make test       codec bytes, the capability model, the enc panel's rows
-#                   (test-render.mjs), per-board page wiring,
+#                   and the led panel's buttons (test-render.mjs), per-board
+#                   page wiring,
 #                   the CircuitPlayground, XIAO SAMD21 and KB2040 pairs, the
 #                   address-space contract, and that the Web Serial pages let
 #                   go of their port

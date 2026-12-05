@@ -78,6 +78,7 @@
   }
   .dots span.on { background: var(--accent); color: #06231f; border-color: var(--accent); }
   .swatch { width: 28px; height: 28px; border-radius: 6px; padding: 0; font-size: 10px; color: var(--dim); }
+  #ledEach .on { background: var(--accent); color: #06231f; border-color: var(--accent); }   /* lit: the board's last echo says on */
   table.kv { border-collapse: collapse; }
   table.kv td { padding: 2px 12px 2px 0; }
   table.kv td.k { color: var(--dim); }
@@ -464,11 +465,13 @@ the browser</textarea>
        charger) and almost none can measure their own supply. Hidden until the
        board says otherwise, so no control is offered that can only be silent. -->
   <div class="panel cap" data-cap="led" hidden>
-    <div class="ph"><label>led</label></div>
+    <div class="ph"><label>led</label><span class="shape" id="ledShape"></span></div>
     <div class="row">
-      <button data-a="/s/l" data-g="1">LED on</button>
-      <button data-a="/s/l" data-g="0">LED off</button>
+      <button id="ledAllOn" title="/s/l 1">all LEDs on</button>
+      <button id="ledAllOff" title="/s/l 0">all LEDs off</button>
     </div>
+    <div class="row" id="ledEach" style="margin-top:10px"></div>
+    <div class="note" id="ledNote"></div>
   </div>
 
   <div class="panel cap" data-cap="volts" hidden>
@@ -743,6 +746,7 @@ function newModel() {
     values: {},             // last args per exact root address: values.btn = [0, 1]
     sub: {},                // last args per sub-address: sub["/mic/gain"] = [50]
     pixels: {},             // /rgb/<n> echoes, n -> [r, g, b]
+    leds: { all: null, each: {} },   // the last /s/l echo, and each /s/l/<n> echo since it
     display: { drawn: null, frame: null },
     touch: { x: null, y: null, gesture: null },
     net: { ip: null, rssi: null, port: null },
@@ -791,6 +795,16 @@ function applyPacket(model, pkt) {
     if (a === "/touch") { model.touch = { x: v[0] ?? null, y: v[1] ?? null, gesture: v[2] ?? null }; updated.add("touch"); continue; }
     const px = /^\/rgb\/(\d+)$/.exec(a);
     if (px) { model.pixels[+px[1]] = v; updated.add("rgb"); continue; }
+    // led keeps the 2012 /s/l, and /s is no panel's root, so its echoes are
+    // caught here. /s/l sets every LED, so it starts the per-LED record again;
+    // /s/l/<n> is LED n's own (ADDRESSES.md).
+    const led = /^\/s\/l(?:\/(\d+))?$/.exec(a);
+    if (led) {
+      if (led[1] === undefined) model.leds = { all: v[0] ?? null, each: {} };
+      else model.leds.each[+led[1]] = v[0] ?? null;
+      updated.add("led");
+      continue;
+    }
     if (!PANEL_ORDER.includes(r)) continue;          // /d, /a, /s, … : log only
     if (a === "/" + r) model.values[r] = v;          // the capability's own reply
     else model.sub[a] = v;                           // an echo of a sub-address
@@ -1153,6 +1167,8 @@ function askHello() {
 const rgbCss = v => `rgb(${v[0] | 0},${v[1] | 0},${v[2] | 0})`;
 const hexToRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const fmt = (x, d = 2) => typeof x === "number" ? (Number.isInteger(x) ? String(x) : x.toFixed(d)) : String(x);
+// LED i is on when its own /s/l/<i> echo, or failing that the last /s/l echo, says so.
+const ledOn = (m, i) => !!(m.leds.each[i] ?? m.leds.all);
 
 // Rows of label / value / bar for a vector reading. |x| <= scale fills the
 // bar; a signed reading grows from the centre, an unsigned one from the left.
@@ -1244,6 +1260,26 @@ const SETUP = {
       $("rgbNote").textContent = "A numbered swatch sets that pixel alone with /rgb/<n>; swatches take the colour the board echoes.";
     } else {
       $("rgbNote").textContent = "";
+    }
+  },
+  // As rgb's swatches: a numbered button per LED on a board with more than
+  // one. It sends /s/l/<n>, the opposite of what the board last echoed for
+  // that LED, and RENDER.led lights it while that echo says on.
+  led(p) {
+    const n = p[0] | 0 || 1;
+    $("ledShape").textContent = n + (n === 1 ? " LED" : " LEDs");
+    const box = $("ledEach");
+    box.textContent = "";
+    if (n > 1) {
+      for (let i = 0; i < Math.min(n, 64); i++) {
+        const b = document.createElement("button");
+        b.className = "swatch"; b.textContent = i; b.title = "/s/l/" + i;
+        b.onclick = () => send("/s/l/" + i, [ledOn(model, i) ? 0 : 1]);
+        box.appendChild(b);
+      }
+      $("ledNote").textContent = "A numbered button turns that LED alone on or off with /s/l/<n>; it is lit while the board's last echo says on.";
+    } else {
+      $("ledNote").textContent = "";
     }
   },
   display(p) {
@@ -1416,6 +1452,9 @@ const RENDER = {
     irCount++;
     $("irN").textContent = irCount + (irCount === 1 ? " code" : " codes");
   },
+  led(m) {
+    for (const b of $("ledEach").children) b.classList.toggle("on", ledOn(m, +b.textContent));
+  },
   volts(m) { const v = m.values["s/v"] || m.values.volts;
              if (v) $("voltsV").textContent = fmt(v[0], 2) + " V"; },
   bat(m)   { const v = m.values.bat;   if (v) $("batV").textContent = fmt(v[0]) + " mV"; },
@@ -1518,6 +1557,9 @@ $("rgbAll").onclick = () => send("/rgb", hexToRgb($("rgbColor").value));
 $("rgbOff").onclick = () => send("/rgb", [0, 0, 0]);
 $("rgbBright").oninput = () => { $("rgbBrightV").textContent = $("rgbBright").value; };
 $("rgbBright").onchange = () => send("/rgb/bright", [+$("rgbBright").value]);
+
+$("ledAllOn").onclick = () => send("/s/l", [1]);
+$("ledAllOff").onclick = () => send("/s/l", [0]);
 
 $("displayText").onclick = () => {
   const lines = $("displayLines").value.split("\n").map(s => s.trimEnd()).filter((s, i, a) => s || i < a.length - 1);

@@ -307,15 +307,23 @@ mode. It exists because ports renumber on every flash and boards displace each
 other on a hub: in one session a XIAO's port moved three times, an upload to
 the stale name failed, and two boards left the bus entirely.
 
-**`humanprobe.py PORT ADDR "what to do" [--dir] [--secs=N]`** runs a window for
-the things only a person can cause — a press, a turn, a covered sensor. It
-prints the instruction, flushes it and counts down *before* opening the window,
-which is the whole point: the instruction used to be printed inside the
-sampling loop, and tool output does not reach the bench until the turn ends, so
-it was read after the window shut. Two such windows returned "185 samples,
-nothing moved" and looked exactly like a dead encoder. With `--dir` it reports
-which way the first motion counted, which is what settles whether clockwise
-counts up.
+**`humanprobe.py PORT ADDR "what to do" [--dir] [--secs=N]`** waits for the
+things only a person can cause — a press, a turn, a covered sensor. It prints
+the instruction once, then polls until the value changes, for up to `--secs`
+(300 by default), and returns three seconds after the first change, so there
+is no window to miss. That is the whole point: the instruction used to be
+printed inside a fixed sampling window, and tool output does not reach the
+bench until the turn ends, so it was read after the window shut. Two such
+windows returned "185 samples, nothing moved" and looked exactly like a dead
+encoder; a countdown before the window did not help, because a run in the
+background writes to a log nobody is watching. With `--dir` it reports which
+way the first motion counted, which is what settles whether clockwise counts
+up: a one-value reply by its value, and `/enc` by its positions, naming the
+first encoder whose position changed, counted from 0 in the reply's order
+(the lowest-numbered, if several changed between the same two replies).
+**`test_humanprobe.py`** checks that report against a simulated board on a
+pseudo-terminal: three encoders, a `/light`, and encoders that never move. CI
+runs it in the host job.
 
 **`contractprobe.py <port> [Name] [/old/addr ...]`** probes the core of the
 address-space contract (ADDRESSES.md) on any board: `/enq` answers with the
@@ -337,7 +345,11 @@ checked the same way: every message riding in it must be one the board
 announced.
 
 Actuators are written with harmless values — `/rgb 0 0 0`, the stop form of
-`/buzz` — and checked for their echo. Anything that *moves* (`/motor`,
+`/buzz` — and checked for their echo. A board announcing `enc` is also sent
+`/enc/zero`, which sets its encoder positions to 0, and must answer `/enc`
+with every value 0 while nothing turns. That catches a board that answers
+nothing; one that zeroes the position but keeps the delta's baseline is caught
+only when an encoder stood away from 0 before. Anything that *moves* (`/motor`,
 `/servo`, `/relay`) is skipped unless you pass `--actuate`, because a servo
 attached to something is not a safe thing to sweep unasked. `--sound` allows an
 audible beep; `--quiet` prints one summary line for the ledger in `TODO.md`
@@ -346,15 +358,17 @@ audible beep; `--quiet` prints one summary line for the ledger in `TODO.md`
 **`test_contractprobe.py`** is the probe's own test and needs no hardware: it
 runs a simulated board on a pseudo-terminal, conformant and in deliberately
 broken forms (one announces `/enq/imu 6`, then answers three ints; others
-answer the wrong number of encoder pairs, echo `/s/l/0` wrongly or not at all,
-or send a count as a string). The conformant boards must pass and each broken
-one must be caught on its own row — a probe that passes them all is not
-checking anything. Measured 2026-12-04: 29 checks pass on the conformant
+answer the wrong number of encoder pairs, answer `/enc/zero` with nothing or
+with stale deltas, echo `/s/l/0` wrongly or not at all, or send a count as a
+string). The conformant boards must pass and each broken one must be caught
+on its own row — a probe that passes them all is not checking anything.
+Measured 2026-12-04: 30 checks pass on the conformant
 board; each broken one fails on exactly its own lies (the `/imu` one on its
 two, arity and type), with no other check disturbed. CI runs it in the host
-job. **`mutants_contractprobe.py`** grades it by mutation, by hand (about three
-minutes): six edits to the probe's count and LED checks, each of which the
-self-test must catch on its own case, with the unmutated probe as the control.
+job. **`mutants_contractprobe.py`** grades it by mutation, by hand
+(about three minutes): eight edits to the probe's count, `/enc/zero` and
+LED checks, each of which the self-test must catch on its own case, with the
+unmutated probe as the control.
 
 First hardware run: XIAO MG24 (Sense), 2026-09-03, the renamed `XiaoMG24BLE`
 build, with `/mg /mg/led /mg/rate` as the retired set — 9 passed, 0 failed, 21

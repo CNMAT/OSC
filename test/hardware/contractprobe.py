@@ -294,6 +294,18 @@ def main():
             check(f"  every value is a {'float' if tag == 'f' else tag}",
                   all(isinstance(x, typ) and not isinstance(x, bool) for x in a),
                   [type(x).__name__ for x in a])
+            if capname == 'enc':
+                # /enc/zero answers on /enc as a read does, from the 0 it has
+                # just set, so with nothing turning every value is 0. That
+                # catches a board that answers nothing. A board that zeroes the
+                # position but keeps the delta's baseline is caught only when
+                # an encoder stood away from 0 before: at 0 its stale delta is
+                # 0 too. How many values is the read's check, above. This sets
+                # every encoder's position on the board to 0.
+                r = ask([('/enc/zero', ())])
+                z = [m[1] for m in r if m[0] == '/enc']
+                check("/enc/zero answers on /enc, every value 0",
+                      bool(z) and set(z[0]) == {0}, z[0] if z else r)
         elif capname in ACTUATORS:
             act = ACTUATORS[capname]
             if capname == 'buzz' and '--sound' in flags:

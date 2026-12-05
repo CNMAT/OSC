@@ -22,14 +22,17 @@ pseudo-terminal. These fakes run here:
       - three encoders announced and one pair answered; three announced and
         four pairs answered; one encoder, its count left out, and two pairs
         answered; an encoder count sent as a string;
+      - `/enc/zero` answered with nothing; `/enc/zero` answered with each
+        delta counted from the last read instead of from the 0 it set;
       - four LEDs, and `/s/l/0` not echoed; four LEDs, and `/s/l/0` echoed
         on `/s/l`; an LED count sent as a string.
 
 Each broken board must fail on its own row, a FAIL line naming it, not
 merely exit non-zero.
 
-Run: python3 test/hardware/test_contractprobe.py     (no arguments; twelve
-cases, 157 s measured on 2026-12-04; mutants_contractprobe.py grades them)
+Run: python3 test/hardware/test_contractprobe.py     (no arguments; fourteen
+cases, 192 s measured on 2026-12-04, Apple M5, Python 3.14.8;
+mutants_contractprobe.py grades them)
 """
 
 import os
@@ -65,8 +68,10 @@ class FakeBoard(threading.Thread):
     counts its /enq lines announce; None leaves a count out, which means one.
     `broken` names the one promise it breaks: 'imu', 'wii', 'enc' (one pair
     answered), 'enc+' (a pair more than it has), 'encstr' (the encoder count
-    sent as a string), 'led' (no /s/l/<n> echo), 'led/s/l' (/s/l/<n> echoed
-    on /s/l) or 'ledstr' (the LED count sent as a string)."""
+    sent as a string), 'enczero' (/enc/zero answered with nothing),
+    'enczero-stale' (/enc/zero answered with each delta from the last read's
+    position, not from 0), 'led' (no /s/l/<n> echo), 'led/s/l' (/s/l/<n>
+    echoed on /s/l) or 'ledstr' (the LED count sent as a string)."""
 
     daemon = True
 
@@ -129,6 +134,14 @@ class FakeBoard(threading.Thread):
         if addr == '/enc':
             pairs = {'enc': 1, 'enc+': self.n_encs + 1}.get(self.broken, self.n_encs)
             return [('/enc', tuple(v for i in range(pairs) for v in (i, 0)))]
+        if addr == '/enc/zero':
+            if self.broken == 'enczero':
+                return []
+            # Every position is now 0. A read left encoder i at position i
+            # with its baseline there, so a board that zeroes the position and
+            # keeps that baseline answers a delta of 0 - i.
+            stale = self.broken == 'enczero-stale'
+            return [('/enc', tuple(v for i in range(self.n_encs) for v in (0, -i if stale else 0)))]
         if addr == '/s/m':
             return [('/s/m', (int(time.time() * 1e6) & 0x7fffffff,))]
         if addr == '/rate':
@@ -244,6 +257,10 @@ if __name__ == '__main__':
                  expect_fail=True, expect_text='/enc carries 2 value(s) as announced', encs=None),
         run_case('an encoder count sent as a string must be caught', broken='encstr',
                  expect_fail=True, expect_text='/enq/enc count is an int'),
+        run_case('/enc/zero answered with nothing must be caught', broken='enczero',
+                 expect_fail=True, expect_text='/enc/zero answers on /enc'),
+        run_case('/enc/zero answered with stale deltas must be caught', broken='enczero-stale',
+                 expect_fail=True, expect_text='/enc/zero answers on /enc'),
         run_case('/s/l/0 not echoed by a four-LED board must be caught', broken='led',
                  expect_fail=True, expect_text='/s/l/0 0 echoed'),
         run_case('/s/l/0 echoed on /s/l by a four-LED board must be caught', broken='led/s/l',

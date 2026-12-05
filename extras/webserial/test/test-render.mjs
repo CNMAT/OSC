@@ -7,14 +7,28 @@
    writes into them. Packets go in through feedFrame(), the path every
    received packet takes, built with the page's own encoder.
 
-   What it checks: a panel whose rows follow an announced count draws one row
-   per unit. Today that is enc. ADDRESSES.md gives `/enq/enc [<i>]` a count
-   and `/enc <i i>…` a position and a delta per encoder; before the panel
-   read the count, a board announcing `/enq/enc 7` showed encoder 0 alone.
+   What it checks: a panel whose parts follow an announced count draws one
+   part per unit. Today that is enc and led.
+
+   enc: ADDRESSES.md gives `/enq/enc [<i>]` a count and `/enc <i i>…` a
+   position and a delta per encoder; before the panel read the count, a board
+   announcing `/enq/enc 7` showed encoder 0 alone.
+
+   led: `/enq/led [<i>]` takes a count too, and on a board with more than one
+   LED, `/s/l/<n> <i>` sets LED n and is echoed on its own address. Before the
+   panel read the count it had two buttons for `/s/l`, which sets every LED,
+   and they sent nothing: their data-a attributes are wired only inside
+   .chips. Each numbered button sends `/s/l/<n>` with the opposite of what the
+   board last echoed for that LED, and is lit while that echo says on; there
+   are buttons for the first 64 LEDs, as rgb has swatches for 64 pixels. A click
+   goes out through the page's own send(), to a fake transport that keeps the
+   bytes, which are read back with the page's own decoder.
+
    feedFrame() catches a drawing error and logs it, so every scenario also
    checks that nothing was logged as a render or model error; and the page's
    text is checked for what a stub cannot show: the enc rows are a <table>,
-   as vectorRows() needs, and the one rule hiding a bar is theirs.
+   as vectorRows() needs, and the one rule hiding a bar is theirs; the led
+   panel holds every id its code looks up, and a lit LED button has a style.
    test/mutants-render.mjs grades these checks by mutation.
 
    Run: node test/test-render.mjs   (or `make test`). No dependencies. */
@@ -68,12 +82,39 @@ const fakeTable = () => {
   };
 };
 
-// The page, freshly loaded, with `rows` as its enc table.
+// A <button> the page makes: a stub, which keeps what is assigned to it, with
+// a class list that keeps its classes.
+const fakeButton = () => {
+  const el = stub(), classes = new Set();
+  el.classList = {
+    add: c => { classes.add(c); },
+    remove: c => { classes.delete(c); },
+    contains: c => classes.has(c),
+    toggle: (c, force = !classes.has(c)) => { force ? classes.add(c) : classes.delete(c); return !!force; },
+  };
+  return el;
+};
+
+// A box the page fills with appendChild() and empties with textContent = "".
+const fakeBox = () => {
+  const children = [];
+  return {
+    children,
+    appendChild(c) { children.push(c); return c; },
+    get textContent() { return ""; },
+    set textContent(_) { children.length = 0; },
+  };
+};
+
+// The page, freshly loaded, with `rows` as its enc table and `leds` as the
+// box its numbered LED buttons go in, connected to a transport that keeps
+// every packet send() hands it.
 function board() {
-  const rows = fakeTable();
-  const byId = new Map([["encRows", rows]]);
+  const rows = fakeTable(), leds = fakeBox();
+  const byId = new Map([["encRows", rows], ["ledEach", leds]]);
   const doc = stub();
   doc.getElementById = id => { if (!byId.has(id)) byId.set(id, stub()); return byId.get(id); };
+  doc.createElement = tag => tag === "button" ? fakeButton() : stub();
   // logLine() puts its text in a text node: keep them all, to find errors.
   const logged = [];
   doc.createTextNode = text => { logged.push(String(text)); return stub(); };
@@ -81,16 +122,30 @@ function board() {
   const page = new Function("document", "navigator", "location", "window",
                             "setInterval", "requestAnimationFrame", "ResizeObserver",
                             "getComputedStyle", "matchMedia", "localStorage",
-    script + "\nreturn { feedFrame, encodeBundle, encodeMessage };")(
+    script + "\nreturn { feedFrame, encodeBundle, encodeMessage, decodePacket," +
+             " connect: t => { transport = t; } };")(
     doc, navigator, { search: "", protocol: "http:", hostname: "localhost" }, stub(),
     () => 0, () => 0, stub(), stub(), stub(), stub());
+  const sent = [];
+  page.connect({ send: async bytes => { sent.push(bytes); } });
   const hello = (name, enqLines) => page.feedFrame(page.encodeBundle(
     [page.encodeMessage("/enq", [name]), ...enqLines.map(([a, args]) => page.encodeMessage(a, args))]));
   const feed = (address, args) => page.feedFrame(page.encodeMessage(address, args));
   const shape = () => String(doc.getElementById("encShape").textContent);
   const shown = () => rows.rows.map(r => [r.cells[0].textContent, r.cells[1].textContent]);
   const errors = () => logged.filter(t => /^(render|model): |^decode failed/.test(t));
-  return { hello, feed, shape, shown, errors };
+  // What went out since the last look, one [address, ...values] per message.
+  const flat = p => p.bundle ? p.packets.flatMap(flat) : [[p.address, ...p.args.map(a => a.value)]];
+  const outbox = () => sent.splice(0).flatMap(bytes => flat(page.decodePacket(bytes)));
+  // Click what a person would: a numbered LED button, or an element by id. A
+  // button that is not there clicks nothing, so its check fails by itself.
+  const press = i => { leds.children[i]?.onclick?.(); };
+  const click = id => { doc.getElementById(id).onclick(); };
+  const ledShape = () => String(doc.getElementById("ledShape").textContent);
+  const ledNote = () => String(doc.getElementById("ledNote").textContent);
+  const ledButtons = () => leds.children.map(b => [String(b.textContent), String(b.title)]);
+  const lit = () => leds.children.flatMap((b, i) => b.classList.contains("on") ? [i] : []);
+  return { hello, feed, shape, shown, errors, outbox, press, click, ledShape, ledNote, ledButtons, lit };
 }
 
 console.log("\nA board announcing seven encoders, the FM-1's count");
@@ -124,15 +179,79 @@ console.log("\nA board that leaves the count out, as every example board does");
   eq("and no error logged", b.errors(), []);
 }
 
-console.log("\nWhat a stub cannot show: the enc rows' element and style");
+console.log("\nA board announcing 41 LEDs, the FM-1's count");
+{
+  const b = board();
+  b.hello("FortyOneLeds", [["/enq/led", [41]]]);
+  eq("the led shape names 41 LEDs", b.ledShape(), "41 LEDs");
+  eq("one numbered button per LED, titled with its own address",
+     b.ledButtons(), Array.from({ length: 41 }, (_, i) => [String(i), "/s/l/" + i]));
+  ok("the led note says a numbered button sends /s/l/<n>", b.ledNote().includes("/s/l/<n>"),
+     JSON.stringify(b.ledNote()));
+  eq("no LED lit before the board has echoed one", b.lit(), []);
+  b.press(2);
+  eq("LED 2's button sends /s/l/2 1 while nothing says LED 2 is on", b.outbox(), [["/s/l/2", 1]]);
+  b.feed("/s/l/2", [1]);
+  eq("the echo /s/l/2 1 lights LED 2 alone", b.lit(), [2]);
+  b.press(2);
+  eq("lit, LED 2's button sends /s/l/2 0", b.outbox(), [["/s/l/2", 0]]);
+  b.feed("/s/l/2", [0]);
+  eq("the echo /s/l/2 0 darkens it", b.lit(), []);
+  b.feed("/s/l", [1]);
+  eq("the echo /s/l 1 lights every LED, LED 2 included", b.lit(), Array.from({ length: 41 }, (_, i) => i));
+  b.feed("/s/l/0", [0]);
+  eq("then /s/l/0 0 darkens LED 0 alone", b.lit(), Array.from({ length: 40 }, (_, i) => i + 1));
+  b.press(5);
+  eq("lit by /s/l 1, LED 5's button sends /s/l/5 0", b.outbox(), [["/s/l/5", 0]]);
+  b.click("ledAllOn");
+  eq("the all-LEDs on button sends /s/l 1", b.outbox(), [["/s/l", 1]]);
+  b.click("ledAllOff");
+  eq("the all-LEDs off button sends /s/l 0", b.outbox(), [["/s/l", 0]]);
+  b.hello("OneLed", [["/enq/led", [1]]]);
+  eq("a second hello announcing one LED takes the numbered buttons away", b.ledButtons(), []);
+  eq("and empties the led note", b.ledNote(), "");
+  eq("the led panel logs no render or model error", b.errors(), []);
+}
+
+console.log("\nA board announcing more LEDs than the panel has buttons for");
+{
+  const b = board();
+  b.hello("HundredLeds", [["/enq/led", [100]]]);
+  eq("the led shape names all 100 LEDs", b.ledShape(), "100 LEDs");
+  eq("buttons stop at LED 63, as rgb's swatches stop at pixel 63",
+     b.ledButtons().map(([t]) => t), Array.from({ length: 64 }, (_, i) => String(i)));
+  eq("drawing 64 of 100 LEDs logs no error", b.errors(), []);
+}
+
+console.log("\nA board that leaves the LED count out, as every example board does");
+{
+  const b = board();
+  b.hello("OneLed", [["/enq/led", []]]);
+  eq("the led shape names one LED", b.ledShape(), "1 LED");
+  eq("no numbered button: a board with one LED answers only /s/l", b.ledButtons(), []);
+  b.click("ledAllOn");
+  eq("its all-LEDs on button sends /s/l 1", b.outbox(), [["/s/l", 1]]);
+  eq("its led panel logs no error", b.errors(), []);
+}
+
+console.log("\nWhat a stub cannot show: the enc rows' element and style, the led panel's ids and style");
 {
   ok("the enc rows are a <table>, whose insertRow() vectorRows() needs",
      /<table\b[^>]*\bid="encRows"/.test(html));
   const css = html.split(/<style>/)[1].split(/<\/style>/)[0].replace(/\/\*[\s\S]*?\*\//g, "");
-  const hiding = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
-    .filter(m => m[1].includes(".bar") && /display\s*:\s*none/.test(m[2])).map(m => m[1].trim());
+  const rules = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].map(m => [m[1].trim(), m[2]]);
+  const hiding = rules.filter(([sel, body]) => sel.includes(".bar") && /display\s*:\s*none/.test(body))
+    .map(([sel]) => sel);
   eq("the one rule hiding a bar is the enc rows' (a position and a delta have no level)",
      hiding, ["#encRows .bar"]);
+  // $() is getElementById, and a missing id is null in a browser, so a click
+  // handler set on it would throw at load and stop the page's script.
+  const led = (html.split('data-cap="led"')[1] || "").split('<div class="panel')[0];
+  const ids = ["ledShape", "ledAllOn", "ledAllOff", "ledEach", "ledNote"];
+  eq("the led panel holds every id its code looks up",
+     ids.filter(id => !new RegExp(`\\bid="${id}"`).test(led)), []);
+  ok("a lit LED button has a rule of its own that gives it a background",
+     rules.some(([sel, body]) => sel.includes("#ledEach") && sel.includes(".on") && /background\s*:/.test(body)));
 }
 
 console.log(`\n${pass} passed, ${fail} failed\n`);
