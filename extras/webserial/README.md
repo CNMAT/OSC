@@ -135,8 +135,10 @@ encoder (`/enq/enc 7` gets seven), no bar, and no drawing error logged. It
 checks the led panel too: on a board announcing more than one LED, a
 numbered button per LED, up to 64 (`/enq/led 41` gets 41), that sends
 `/s/l/<n>` and is lit while the board's last echo says on, and two buttons
-for all the LEDs that send `/s/l`. `test/mutants-render.mjs` grades it by
-mutation, by hand.
+for all the LEDs that send `/s/l`. And the volts panel: its button sends
+`/s/v`, a `/s/v` reply shows in volts, and no button on the page carries
+`data-a` outside `.chips`, the only place the page wires it.
+`test/mutants-render.mjs` grades it by mutation, by hand.
 
 Cap-touch and NeoPixel variants are deliberately absent — they need external
 libraries, and an example that will not compile without a second install is a

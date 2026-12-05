@@ -476,7 +476,7 @@ the browser</textarea>
 
   <div class="panel cap" data-cap="volts" hidden>
     <div class="ph"><label>volts</label></div>
-    <div class="row"><span class="v" id="voltsV">&ndash;</span><button data-a="/s/v" data-g="">/s/v volts</button></div>
+    <div class="row"><span class="v" id="voltsV">&ndash;</span><button id="voltsRead">/s/v</button></div>
   </div>
 
   <div class="panel">
@@ -743,7 +743,7 @@ function newModel() {
     caps: null,             // { rgb: [5], display: [128, 64], buzz: [], … } once a hello arrived
     state: { seq: null, millis: null },
     rate: null,             // last /rate echo
-    values: {},             // last args per exact root address: values.btn = [0, 1]
+    values: {},             // last args per exact root address: values.btn = [0, 1]; and values["s/v"]
     sub: {},                // last args per sub-address: sub["/mic/gain"] = [50]
     pixels: {},             // /rgb/<n> echoes, n -> [r, g, b]
     leds: { all: null, each: {} },   // the last /s/l echo, and each /s/l/<n> echo since it
@@ -795,9 +795,10 @@ function applyPacket(model, pkt) {
     if (a === "/touch") { model.touch = { x: v[0] ?? null, y: v[1] ?? null, gesture: v[2] ?? null }; updated.add("touch"); continue; }
     const px = /^\/rgb\/(\d+)$/.exec(a);
     if (px) { model.pixels[+px[1]] = v; updated.add("rgb"); continue; }
-    // led keeps the 2012 /s/l, and /s is no panel's root, so its echoes are
-    // caught here. /s/l sets every LED, so it starts the per-LED record again;
-    // /s/l/<n> is LED n's own (ADDRESSES.md).
+    // led and volts keep the 2012 /s/l and /s/v, and /s is no panel's root,
+    // so their replies are caught here. /s/l sets every LED, so it starts the
+    // per-LED record again; /s/l/<n> is LED n's own; /s/v is the supply
+    // voltage (ADDRESSES.md).
     const led = /^\/s\/l(?:\/(\d+))?$/.exec(a);
     if (led) {
       if (led[1] === undefined) model.leds = { all: v[0] ?? null, each: {} };
@@ -805,6 +806,7 @@ function applyPacket(model, pkt) {
       updated.add("led");
       continue;
     }
+    if (a === "/s/v") { model.values["s/v"] = v; updated.add("volts"); continue; }
     if (!PANEL_ORDER.includes(r)) continue;          // /d, /a, /s, … : log only
     if (a === "/" + r) model.values[r] = v;          // the capability's own reply
     else model.sub[a] = v;                           // an echo of a sub-address
@@ -1560,6 +1562,7 @@ $("rgbBright").onchange = () => send("/rgb/bright", [+$("rgbBright").value]);
 
 $("ledAllOn").onclick = () => send("/s/l", [1]);
 $("ledAllOff").onclick = () => send("/s/l", [0]);
+$("voltsRead").onclick = () => send("/s/v");
 
 $("displayText").onclick = () => {
   const lines = $("displayLines").value.split("\n").map(s => s.trimEnd()).filter((s, i, a) => s || i < a.length - 1);

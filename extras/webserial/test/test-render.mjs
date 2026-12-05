@@ -8,7 +8,8 @@
    received packet takes, built with the page's own encoder.
 
    What it checks: a panel whose parts follow an announced count draws one
-   part per unit. Today that is enc and led.
+   part per unit. Today that is enc and led. And that the volts panel asks
+   and shows the answer.
 
    enc: ADDRESSES.md gives `/enq/enc [<i>]` a count and `/enc <i i>…` a
    position and a delta per encoder; before the panel read the count, a board
@@ -24,12 +25,22 @@
    goes out through the page's own send(), to a fake transport that keeps the
    bytes, which are read back with the page's own decoder.
 
+   volts: `/enq/volts` takes no count; `/s/v` asks for the supply voltage and
+   is answered `/s/v <f>`, the 2012 address kept as led keeps `/s/l`
+   (ADDRESSES.md). The panel had the led pair's fault, its one button's data-a
+   outside .chips, so it sent nothing; and applyPacket dropped the reply, as
+   /s is no panel's root, so RENDER.volts never drew one. The button now
+   sends `/s/v` and the reply is shown in volts; another /s reply, such as
+   `/s/m` micros, is not.
+
    feedFrame() catches a drawing error and logs it, so every scenario also
    checks that nothing was logged as a render or model error; and the page's
    text is checked for what a stub cannot show: the enc rows are a <table>,
    as vectorRows() needs, and the one rule hiding a bar is theirs; the led
-   panel holds every id its code looks up, and a lit LED button has a style.
-   test/mutants-render.mjs grades these checks by mutation.
+   and volts panels hold every id their code looks up, and a lit LED button
+   has a style; and no button carries data-a outside .chips, where alone the
+   page wires data-a (a stub document has no selectors, so no click can show
+   it). test/mutants-render.mjs grades these checks by mutation.
 
    Run: node test/test-render.mjs   (or `make test`). No dependencies. */
 
@@ -145,7 +156,8 @@ function board() {
   const ledNote = () => String(doc.getElementById("ledNote").textContent);
   const ledButtons = () => leds.children.map(b => [String(b.textContent), String(b.title)]);
   const lit = () => leds.children.flatMap((b, i) => b.classList.contains("on") ? [i] : []);
-  return { hello, feed, shape, shown, errors, outbox, press, click, ledShape, ledNote, ledButtons, lit };
+  const volts = () => String(doc.getElementById("voltsV").textContent);
+  return { hello, feed, shape, shown, errors, outbox, press, click, ledShape, ledNote, ledButtons, lit, volts };
 }
 
 console.log("\nA board announcing seven encoders, the FM-1's count");
@@ -234,7 +246,21 @@ console.log("\nA board that leaves the LED count out, as every example board doe
   eq("its led panel logs no error", b.errors(), []);
 }
 
-console.log("\nWhat a stub cannot show: the enc rows' element and style, the led panel's ids and style");
+console.log("\nA board announcing volts, which keeps the 2012 /s/v");
+{
+  const b = board();
+  b.hello("Volts", [["/enq/volts", []]]);
+  b.click("voltsRead");
+  eq("the volts button sends /s/v", b.outbox(), [["/s/v"]]);
+  b.feed("/s/v", [{ type: "f", value: 3.3 }]);
+  eq("the reply /s/v 3.3 shows 3.30 V", b.volts(), "3.30 V");
+  b.feed("/s/m", [99]);
+  eq("the reply /s/m 99, micros, leaves the volts shown", b.volts(), "3.30 V");
+  eq("the volts panel logs no render or model error", b.errors(), []);
+}
+
+console.log("\nWhat a stub cannot show: the enc rows' element and style, the led and volts panels' ids," +
+            " the led style, where data-a is wired");
 {
   ok("the enc rows are a <table>, whose insertRow() vectorRows() needs",
      /<table\b[^>]*\bid="encRows"/.test(html));
@@ -252,6 +278,20 @@ console.log("\nWhat a stub cannot show: the enc rows' element and style, the led
      ids.filter(id => !new RegExp(`\\bid="${id}"`).test(led)), []);
   ok("a lit LED button has a rule of its own that gives it a background",
      rules.some(([sel, body]) => sel.includes("#ledEach") && sel.includes(".on") && /background\s*:/.test(body)));
+  const volts = (html.split('data-cap="volts"')[1] || "").split('<div class="panel')[0];
+  eq("the volts panel holds every id its code looks up",
+     ["voltsV", "voltsRead"].filter(id => !new RegExp(`\\bid="${id}"`).test(volts)), []);
+  // The page wires data-a buttons in one loop, over ".chips button[data-a]";
+  // a data-a button anywhere else sends nothing, as the led pair's did and
+  // the volts button's did after it.
+  const markup = html.split(/<script>/)[0];
+  const chips = /<(div|span)\b[^>]*\bclass="chips"[^>]*>[\s\S]*?<\/\1>/g;
+  const inChips = [...markup.matchAll(chips)]
+    .flatMap(m => [...m[0].matchAll(/<button\b[^>]*\bdata-a="([^"]*)"/g)].map(b => b[1]));
+  ok("the pin panel's /s/m, /s/d and /s/a chips are found inside .chips",
+     ["/s/m", "/s/d", "/s/a"].every(a => inChips.includes(a)), JSON.stringify(inChips));
+  eq("no data-a button outside .chips, where alone the page wires data-a",
+     markup.replace(chips, "").match(/<button\b[^>]*\bdata-a\b[^>]*>/g) || [], []);
 }
 
 console.log(`\n${pass} passed, ${fail} failed\n`);
