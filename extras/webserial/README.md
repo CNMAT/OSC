@@ -129,7 +129,10 @@ chips, USB filters and notes; they are the friendlier front door, and
 `oscuino.html` is the one that works on a board it has never heard of.
 `test/test-panels.mjs` cross-checks the capability table in `ADDRESSES.md`
 against the page's panels, so a capability added to the contract and forgotten
-in the page fails the suite.
+in the page fails the suite. `test/test-render.mjs` runs the page's drawing
+against a stub document and checks the enc panel: one row per announced
+encoder (`/enq/enc 7` gets seven), no bar, and no drawing error logged;
+`test/mutants-render.mjs` grades it by mutation, by hand.
 
 Cap-touch and NeoPixel variants are deliberately absent — they need external
 libraries, and an example that will not compile without a second install is a

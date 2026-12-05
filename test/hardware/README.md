@@ -344,12 +344,17 @@ audible beep; `--quiet` prints one summary line for the ledger in `TODO.md`
 §3.11.
 
 **`test_contractprobe.py`** is the probe's own test and needs no hardware: it
-runs a simulated board on a pseudo-terminal, once conformant and once
-deliberately broken (it announces `/enq/imu 6`, then answers three ints). The
-conformant board must pass and the broken one must be caught — a probe that
-passes both is not checking anything. Measured: 21 checks pass on the
-conformant board; the broken one fails on exactly its two lies, arity and type,
-with no other check disturbed. CI runs it in the host job.
+runs a simulated board on a pseudo-terminal, conformant and in deliberately
+broken forms (one announces `/enq/imu 6`, then answers three ints; others
+answer the wrong number of encoder pairs, echo `/s/l/0` wrongly or not at all,
+or send a count as a string). The conformant boards must pass and each broken
+one must be caught on its own row — a probe that passes them all is not
+checking anything. Measured 2026-12-04: 29 checks pass on the conformant
+board; each broken one fails on exactly its own lies (the `/imu` one on its
+two, arity and type), with no other check disturbed. CI runs it in the host
+job. **`mutants_contractprobe.py`** grades it by mutation, by hand (about three
+minutes): six edits to the probe's count and LED checks, each of which the
+self-test must catch on its own case, with the unmutated probe as the control.
 
 First hardware run: XIAO MG24 (Sense), 2026-09-03, the renamed `XiaoMG24BLE`
 build, with `/mg /mg/led /mg/rate` as the retired set — 9 passed, 0 failed, 21
