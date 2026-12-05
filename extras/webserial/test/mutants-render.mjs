@@ -1,5 +1,5 @@
-/* Grades test-render.mjs by mutation: each mutant breaks one thing the enc
-   or led panel needs, in a scratch copy of the board-less page the test
+/* Grades test-render.mjs by mutation: each mutant breaks one thing the enc,
+   led or volts panel needs, in a scratch copy of the board-less page the test
    reads. The test must fail on every one, at the check named beside it, and
    the unmutated copy must pass, so a failure below is the mutant's and not
    the copy's.
@@ -78,6 +78,28 @@ const MUTANTS = [
    '<div class="row" id="ledEach" style="margin-top:10px"></div>', '<div class="row" style="margin-top:10px"></div>'],
   ["the lit LED rule removed", "a lit LED button has a rule of its own that gives it a background",
    "  #ledEach .on { background: var(--accent); color: #06231f; border-color: var(--accent); }", ""],
+  ["the volts button unwired", "the volts button sends /s/v",
+   '$("voltsRead").onclick = () => send("/s/v");\n', ""],
+  ["the volts button without its id", "the volts panel holds every id its code looks up",
+   '<button id="voltsRead">/s/v</button>', "<button>/s/v</button>"],
+  ["the volts button back on data-a, outside .chips",
+   "no data-a button outside .chips, where alone the page wires data-a",
+   '<button id="voltsRead">/s/v</button>', '<button data-a="/s/v" data-g="">/s/v volts</button>'],
+  ["the pin panel's chips lose their class, which unwires /s/m, /s/d and /s/a",
+   "the pin panel's /s/m, /s/d and /s/a chips are found inside .chips",
+   '<div class="chips">\n      <button data-a="/s/m" data-g="">', '<div>\n      <button data-a="/s/m" data-g="">'],
+  ["a /s/v reply never reaches the model", "the reply /s/v 3.3 shows 3.30 V",
+   '    if (a === "/s/v") { model.values["s/v"] = v; updated.add("volts"); continue; }\n', ""],
+  ["a /s/v reply redraws no panel", "the reply /s/v 3.3 shows 3.30 V",
+   'model.values["s/v"] = v; updated.add("volts"); continue;', 'model.values["s/v"] = v; continue;'],
+  ["RENDER has no volts", "the reply /s/v 3.3 shows 3.30 V",
+   '  volts(m) { const v = m.values["s/v"] || m.values.volts;',
+   '  voltsGone(m) { const v = m.values["s/v"] || m.values.volts;'],
+  ["the /s/v case takes every /s reply", "the reply /s/m 99, micros, leaves the volts shown",
+   'if (a === "/s/v") {', 'if (rootOf(a) === "s") {'],
+  ["RENDER.volts throws after it has drawn", "the volts panel logs no render or model error",
+   'if (v) $("voltsV").textContent = fmt(v[0], 2) + " V"; },',
+   'if (v) $("voltsV").textContent = fmt(v[0], 2) + " V"; null.x; },'],
 ];
 
 function copyTree(dir) {
