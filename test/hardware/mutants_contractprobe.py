@@ -13,7 +13,7 @@ Every run is on a copy of this directory's three files in a temporary
 directory, so the tree is never edited; the runs go in parallel.
 
 Run by hand: python3 test/hardware/mutants_contractprobe.py
-(the self-test it runs thirteen times, in parallel, is mostly waiting)
+(the self-test it runs fourteen times, in parallel, is mostly waiting)
 """
 
 import concurrent.futures
@@ -79,6 +79,10 @@ MUTANTS = [
      "count_ok and shape[0] >= 1",
      "count_ok and shape[0] >= 0",
      {'a key count of 0 must be caught'}),
+    ('key events let through the stream unannounced',
+     "stray = sorted(roots - set(enq) - {'d', 'a', 's', 'tone'})",
+     "stray = sorted(roots - set(enq) - {'d', 'a', 's', 'tone', 'key'})",
+     {'key events streamed without /enq/key must be caught'}),
 ]
 
 CASE = re.compile(r'^=== (.*): exit -?\d+ \((as expected|NOT as expected)\)$')

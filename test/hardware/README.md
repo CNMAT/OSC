@@ -360,7 +360,8 @@ runs a simulated board on a pseudo-terminal, conformant and in deliberately
 broken forms (one announces `/enq/imu 6`, then answers three ints; others
 answer the wrong number of encoder pairs, answer `/enc/zero` with nothing or
 with stale deltas, echo `/s/l/0` wrongly or not at all, send a count as a
-string, or announce `/enq/key` with no count, a string or 0). The conformant
+string, announce `/enq/key` with no count, a string or 0, or stream key
+events without announcing `/enq/key`). The conformant
 boards must pass and each broken one must be caught on its own row — a probe
 that passes them all is not checking anything. The conformant board
 announces `/enq/key 27` and sends a key's press, pressure and release in
@@ -369,7 +370,7 @@ checks `/enq/key`'s count and skips `/key` itself. Measured 2026-12-07: 31
 checks pass on the conformant board; each broken one fails on exactly its own
 lies (the `/imu` one on its two, arity and type), with no other check
 disturbed. CI runs it in the host job. **`mutants_contractprobe.py`** grades
-it by mutation, by hand: twelve edits to the probe's count, `/enc/zero`, LED
+it by mutation, by hand: thirteen edits to the probe's count, `/enc/zero`, LED
 and key checks, each of which the self-test must catch on its own case, with
 the unmutated probe as the control.
 

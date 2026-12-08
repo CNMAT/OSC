@@ -120,6 +120,11 @@ const MUTANTS = [
    '      model.keys = {};      // held keys are the last board\'s, or from before its restart\n', ''],
   ["RENDER.key throws after it has drawn", "the key panel logs no render or model error",
    'rgba(6, 35, 31, .45)` : "";\n    });', 'rgba(6, 35, 31, .45)` : "";\n    }); null.x;'],
+  ["a /key event's key and value taken without checking for ints",
+   "an event whose key or velocity is a string lights nothing",
+   "if (Number.isInteger(n) && n >= 0 && Number.isInteger(x)) {", "if (true) {"],
+  ["the /rate 0 echo leaves held keys lit", "the /rate 0 echo shows every key up",
+   "if (model.rate === 0) {", "if (false) {"],
   ["the key cells' box without its id", "the key panel holds every id its code looks up",
    '<div class="dots" id="keyDots"></div>', '<div class="dots"></div>'],
 ];

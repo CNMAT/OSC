@@ -39,7 +39,9 @@
    (ADDRESSES.md). The panel has a cell per key, up to 128; a held key's cell
    is lit and shows its velocity under its number, and its pressure fills it
    from the bottom; a release darkens it and keeps the last velocity in its
-   title. A hello forgets every held key.
+   title. A hello forgets every held key, and so does a `/rate 0` echo: with
+   the stream off the board drops key events, releases included. An event
+   whose key or value is not an int lights nothing.
 
    feedFrame() catches a drawing error and logs it, so every scenario also
    checks that nothing was logged as a render or model error; and the page's
@@ -296,6 +298,12 @@ console.log("\nA board announcing 27 velocity-sensing keys, the FM-1's count");
   eq("and its pressure fill is gone", b.keyFill(5), "");
   b.feed("/key", [27, 100]);
   eq("an event for a key the board did not announce lights nothing", b.keysLit(), [9]);
+  b.feed("/key", ["3", 100]);
+  b.feed("/key", [4, "100"]);
+  eq("an event whose key or velocity is a string lights nothing", b.keysLit(), [9]);
+  b.feed("/rate", [0]);
+  eq("the /rate 0 echo shows every key up", b.keysLit(), []);
+  b.feed("/key", [9, 40]);
   b.hello("TwentySevenKeys", [["/enq/key", [27]]]);
   eq("a second hello lights no key", b.keysLit(), []);
   eq("the key panel logs no render or model error", b.errors(), []);

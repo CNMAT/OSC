@@ -29,12 +29,13 @@ pseudo-terminal. These fakes run here:
         delta counted from the last read instead of from the 0 it set;
       - four LEDs, and `/s/l/0` not echoed; four LEDs, and `/s/l/0` echoed
         on `/s/l`; an LED count sent as a string;
-      - `/enq/key` with its count left out, sent as a string, or 0.
+      - `/enq/key` with its count left out, sent as a string, or 0; key
+        events streamed by a board that never announced `/enq/key`.
 
 Each broken board must fail on its own row, a FAIL line naming it, not
 merely exit non-zero.
 
-Run: python3 test/hardware/test_contractprobe.py     (no arguments; seventeen
+Run: python3 test/hardware/test_contractprobe.py     (no arguments; eighteen
 cases, mostly waiting on the probe's timeouts; mutants_contractprobe.py grades
 them)
 """
@@ -79,7 +80,8 @@ class FakeBoard(threading.Thread):
     position, not from 0), 'led' (no /s/l/<n> echo), 'led/s/l' (/s/l/<n>
     echoed on /s/l), 'ledstr' (the LED count sent as a string), 'keynone'
     (/enq/key with no count), 'keystr' (the key count sent as a string) or
-    'key0' (a key count of 0)."""
+    'key0' (a key count of 0) or 'keyunannounced' (key events streamed with
+    no /enq/key)."""
 
     daemon = True
 
@@ -121,11 +123,14 @@ class FakeBoard(threading.Thread):
 
     def key_events(self):
         """Key 0's events on stream tick `seq`, each tick's in a bundle of
-        their own: pressed at velocity 100, pressed harder, released."""
-        if self.keys is None:
+        their own: pressed at velocity 100, pressed harder, released (a
+        release sets the pressure to 0 with no /key/p for it). A board
+        without keys sends none, except 'keyunannounced', which sends them
+        all the same."""
+        if self.keys is None and self.broken != 'keyunannounced':
             return []
         return {3: [('/key', (0, 100))], 4: [('/key/p', (0, 20))],
-                6: [('/key/p', (0, 0)), ('/key', (0, 0))]}.get(self.seq, [])
+                6: [('/key', (0, 0))]}.get(self.seq, [])
 
     def imu(self):
         if self.broken == 'imu':
@@ -295,6 +300,8 @@ if __name__ == '__main__':
                  expect_fail=True, expect_text='/enq/key carries a count', keys=27),
         run_case('a key count of 0 must be caught', broken='key0',
                  expect_fail=True, expect_text='/enq/key carries a count', keys=27),
+        run_case('key events streamed without /enq/key must be caught', broken='keyunannounced',
+                 expect_fail=True, expect_text='every streamed capability was announced'),
     ]
     passed = all(results)
     print(f"\nself-test: {'PASS' if passed else 'FAIL'} ({sum(results)} of {len(results)} cases as expected)")

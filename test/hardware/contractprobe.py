@@ -87,7 +87,7 @@ MOVING = ('motor', 'servo', 'relay')
 # ask for. The probe presses nothing, so it checks the announcement's shape (a
 # count: one int of at least 1) and skips the events, with the reason.
 EVENTS = {
-    'key': 'sent as a key lands, is released or is pressed harder; the probe presses none',
+    'key': 'sent as a key lands, is released or its pressure changes; the probe presses none',
 }
 
 # Announced but not asserted here, with the reason.

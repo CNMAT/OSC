@@ -239,7 +239,7 @@ the browser</textarea>
   <div class="panel cap" data-cap="key" hidden>
     <div class="ph"><label>key</label><span class="shape" id="keyShape"></span></div>
     <div class="dots" id="keyDots"></div>
-    <div class="note" id="keyNote">The board sends /key &lt;n&gt; &lt;velocity&gt; as a key lands, /key &lt;n&gt; 0 as it is released and /key/p &lt;n&gt; &lt;pressure&gt; as a held key is pressed harder, while the stream is on (/rate above 0). A held key is lit, shows its velocity, and fills from the bottom with its pressure.</div>
+    <div class="note" id="keyNote">The board sends /key &lt;n&gt; &lt;velocity&gt; as a key lands, /key &lt;n&gt; 0 as it is released and /key/p &lt;n&gt; &lt;pressure&gt; as a held key's pressure changes, while the stream is on (/rate above 0); a key released while the stream is off sends no release, so stopping the stream darkens every key. A held key is lit, shows its velocity, and fills from the bottom with its pressure.</div>
   </div>
 
   <div class="panel cap" data-cap="imu" hidden>
@@ -813,7 +813,14 @@ function applyPacket(model, pkt) {
       continue;
     }
     if (a === "/state") { model.state = { seq: v[0] ?? null, millis: v[1] ?? null }; updated.add("state"); continue; }
-    if (a === "/rate")  { model.rate = v[0] ?? null; updated.add("state"); continue; }
+    if (a === "/rate")  {
+      model.rate = v[0] ?? null;
+      updated.add("state");
+      // With the stream off the board drops key events (ADDRESSES.md), so no
+      // release would come for a key held now: show every key up.
+      if (model.rate === 0) { for (const k of Object.values(model.keys)) Object.assign(k, { down: false, p: 0 }); updated.add("key"); }
+      continue;
+    }
     if (a === "/diag")  { model.diag.push(v.join(" ")); if (model.diag.length > 50) model.diag.shift(); updated.add("diag"); continue; }
     if (a === "/display/text")  { model.display.drawn = v[0] ?? null; updated.add("display"); continue; }
     if (a === "/display/frame") { model.display.frame = v[0] instanceof Uint8Array ? v[0] : null; updated.add("display"); continue; }
