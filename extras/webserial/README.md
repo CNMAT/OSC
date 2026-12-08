@@ -137,7 +137,10 @@ numbered button per LED, up to 64 (`/enq/led 41` gets 41), that sends
 `/s/l/<n>` and is lit while the board's last echo says on, and two buttons
 for all the LEDs that send `/s/l`. And the volts panel: its button sends
 `/s/v`, a `/s/v` reply shows in volts, and no button on the page carries
-`data-a` outside `.chips`, the only place the page wires it.
+`data-a` outside `.chips`, the only place the page wires it. And the key
+panel: a cell per announced key, up to 128 (`/enq/key 27` gets 27), lit
+while a `/key <n> <vel>` press holds it, showing that velocity, filled from
+the bottom by `/key/p` pressure, and dark again on `/key <n> 0`.
 `test/mutants-render.mjs` grades it by mutation, by hand.
 
 Cap-touch and NeoPixel variants are deliberately absent — they need external

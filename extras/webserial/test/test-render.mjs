@@ -8,8 +8,8 @@
    received packet takes, built with the page's own encoder.
 
    What it checks: a panel whose parts follow an announced count draws one
-   part per unit. Today that is enc and led. And that the volts panel asks
-   and shows the answer.
+   part per unit. Today that is enc, led and key. And that the volts panel
+   asks and shows the answer.
 
    enc: ADDRESSES.md gives `/enq/enc [<i>]` a count and `/enc <i i>…` a
    position and a delta per encoder; before the panel read the count, a board
@@ -33,11 +33,21 @@
    sends `/s/v` and the reply is shown in volts; another /s reply, such as
    `/s/m` micros, is not.
 
+   key: `/enq/key <i>` counts the keys, and the board sends events, not
+   readings: `/key <n> <vel>` as key n lands, velocity 1..127, `/key <n> 0`
+   as it is released, `/key/p <n> <p>` a held key's pressure, 0..127
+   (ADDRESSES.md). The panel has a cell per key, up to 128; a held key's cell
+   is lit and shows its velocity under its number, and its pressure fills it
+   from the bottom; a release darkens it and keeps the last velocity in its
+   title. A hello forgets every held key, and so does a `/rate 0` echo: with
+   the stream off the board drops key events, releases included. An event
+   whose key or value is not an int lights nothing.
+
    feedFrame() catches a drawing error and logs it, so every scenario also
    checks that nothing was logged as a render or model error; and the page's
    text is checked for what a stub cannot show: the enc rows are a <table>,
-   as vectorRows() needs, and the one rule hiding a bar is theirs; the led
-   and volts panels hold every id their code looks up, and a lit LED button
+   as vectorRows() needs, and the one rule hiding a bar is theirs; the led,
+   volts and key panels hold every id their code looks up, and a lit LED button
    has a style; and no button carries data-a outside .chips, where alone the
    page wires data-a (a stub document has no selectors, so no click can show
    it). test/mutants-render.mjs grades these checks by mutation.
@@ -97,6 +107,7 @@ const fakeTable = () => {
 // a class list that keeps its classes.
 const fakeButton = () => {
   const el = stub(), classes = new Set();
+  el.style = {};
   el.classList = {
     add: c => { classes.add(c); },
     remove: c => { classes.delete(c); },
@@ -117,15 +128,15 @@ const fakeBox = () => {
   };
 };
 
-// The page, freshly loaded, with `rows` as its enc table and `leds` as the
-// box its numbered LED buttons go in, connected to a transport that keeps
-// every packet send() hands it.
+// The page, freshly loaded, with `rows` as its enc table, `leds` as the box
+// its numbered LED buttons go in and `keys` as the box of its key cells,
+// connected to a transport that keeps every packet send() hands it.
 function board() {
-  const rows = fakeTable(), leds = fakeBox();
-  const byId = new Map([["encRows", rows], ["ledEach", leds]]);
+  const rows = fakeTable(), leds = fakeBox(), keys = fakeBox();
+  const byId = new Map([["encRows", rows], ["ledEach", leds], ["keyDots", keys]]);
   const doc = stub();
   doc.getElementById = id => { if (!byId.has(id)) byId.set(id, stub()); return byId.get(id); };
-  doc.createElement = tag => tag === "button" ? fakeButton() : stub();
+  doc.createElement = tag => tag === "button" || tag === "span" ? fakeButton() : stub();
   // logLine() puts its text in a text node: keep them all, to find errors.
   const logged = [];
   doc.createTextNode = text => { logged.push(String(text)); return stub(); };
@@ -157,7 +168,12 @@ function board() {
   const ledButtons = () => leds.children.map(b => [String(b.textContent), String(b.title)]);
   const lit = () => leds.children.flatMap((b, i) => b.classList.contains("on") ? [i] : []);
   const volts = () => String(doc.getElementById("voltsV").textContent);
-  return { hello, feed, shape, shown, errors, outbox, press, click, ledShape, ledNote, ledButtons, lit, volts };
+  const keyShape = () => String(doc.getElementById("keyShape").textContent);
+  const keyCells = () => keys.children.map(c => [String(c.textContent), String(c.title)]);
+  const keysLit = () => keys.children.flatMap((c, i) => c.classList.contains("on") ? [i] : []);
+  const keyFill = i => String(keys.children[i]?.style.boxShadow ?? "");
+  return { hello, feed, shape, shown, errors, outbox, press, click, ledShape, ledNote, ledButtons, lit, volts,
+           keyShape, keyCells, keysLit, keyFill };
 }
 
 console.log("\nA board announcing seven encoders, the FM-1's count");
@@ -259,6 +275,50 @@ console.log("\nA board announcing volts, which keeps the 2012 /s/v");
   eq("the volts panel logs no render or model error", b.errors(), []);
 }
 
+console.log("\nA board announcing 27 velocity-sensing keys, the FM-1's count");
+{
+  const b = board();
+  b.hello("TwentySevenKeys", [["/enq/key", [27]]]);
+  eq("the key shape names 27 keys", b.keyShape(), "27 keys");
+  eq("one cell per key, numbered and titled with its number",
+     b.keyCells(), Array.from({ length: 27 }, (_, i) => [String(i), "key " + i]));
+  eq("no key lit before any event", b.keysLit(), []);
+  b.feed("/key", [5, 100]);
+  eq("a press at velocity 100 lights key 5 alone", b.keysLit(), [5]);
+  eq("a held key shows its velocity under its number", b.keyCells()[5], ["5\n100", "key 5: velocity 100, pressure 0"]);
+  eq("a press carries no pressure yet", b.keyFill(5), "");
+  b.feed("/key/p", [5, 127]);
+  eq("pressure 127 fills key 5 to the top", b.keyFill(5), "inset 0 -38px 0 rgba(6, 35, 31, .45)");
+  eq("and its title says so", b.keyCells()[5][1], "key 5: velocity 100, pressure 127");
+  b.feed("/key", [9, 40]);
+  eq("a second key held: keys 5 and 9 lit", b.keysLit(), [5, 9]);
+  b.feed("/key", [5, 0]);
+  eq("the release of key 5 leaves key 9 alone lit", b.keysLit(), [9]);
+  eq("a released key shows its number, its title the last velocity", b.keyCells()[5], ["5", "key 5: velocity 100, pressure 0"]);
+  eq("and its pressure fill is gone", b.keyFill(5), "");
+  b.feed("/key", [27, 100]);
+  eq("an event for a key the board did not announce lights nothing", b.keysLit(), [9]);
+  b.feed("/key", ["3", 100]);
+  b.feed("/key", [4, "100"]);
+  eq("an event whose key or velocity is a string lights nothing", b.keysLit(), [9]);
+  b.feed("/rate", [0]);
+  eq("the /rate 0 echo shows every key up", b.keysLit(), []);
+  b.feed("/key", [9, 40]);
+  b.hello("TwentySevenKeys", [["/enq/key", [27]]]);
+  eq("a second hello lights no key", b.keysLit(), []);
+  eq("the key panel logs no render or model error", b.errors(), []);
+}
+
+console.log("\nA board announcing more keys than the panel has cells for");
+{
+  const b = board();
+  b.hello("TwoHundredKeys", [["/enq/key", [200]]]);
+  eq("the key shape names all 200 keys", b.keyShape(), "200 keys");
+  eq("cells stop at key 127, MIDI's last note number",
+     b.keyCells().map(([t]) => t), Array.from({ length: 128 }, (_, i) => String(i)));
+  eq("drawing 128 of 200 keys logs no error", b.errors(), []);
+}
+
 console.log("\nWhat a stub cannot show: the enc rows' element and style, the led and volts panels' ids," +
             " the led style, where data-a is wired");
 {
@@ -281,6 +341,9 @@ console.log("\nWhat a stub cannot show: the enc rows' element and style, the led
   const volts = (html.split('data-cap="volts"')[1] || "").split('<div class="panel')[0];
   eq("the volts panel holds every id its code looks up",
      ["voltsV", "voltsRead"].filter(id => !new RegExp(`\\bid="${id}"`).test(volts)), []);
+  const key = (html.split('data-cap="key"')[1] || "").split('<div class="panel')[0];
+  eq("the key panel holds every id its code looks up",
+     ["keyShape", "keyDots"].filter(id => !new RegExp(`\\bid="${id}"`).test(key)), []);
   // The page wires data-a buttons in one loop, over ".chips button[data-a]";
   // a data-a button anywhere else sends nothing, as the led pair's did and
   // the volts button's did after it.

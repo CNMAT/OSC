@@ -359,16 +359,20 @@ audible beep; `--quiet` prints one summary line for the ledger in `TODO.md`
 runs a simulated board on a pseudo-terminal, conformant and in deliberately
 broken forms (one announces `/enq/imu 6`, then answers three ints; others
 answer the wrong number of encoder pairs, answer `/enc/zero` with nothing or
-with stale deltas, echo `/s/l/0` wrongly or not at all, or send a count as a
-string). The conformant boards must pass and each broken one must be caught
-on its own row — a probe that passes them all is not checking anything.
-Measured 2026-12-04: 30 checks pass on the conformant
-board; each broken one fails on exactly its own lies (the `/imu` one on its
-two, arity and type), with no other check disturbed. CI runs it in the host
-job. **`mutants_contractprobe.py`** grades it by mutation, by hand
-(about three minutes): eight edits to the probe's count, `/enc/zero` and
-LED checks, each of which the self-test must catch on its own case, with the
-unmutated probe as the control.
+with stale deltas, echo `/s/l/0` wrongly or not at all, send a count as a
+string, announce `/enq/key` with no count, a string or 0, or stream key
+events without announcing `/enq/key`). The conformant
+boards must pass and each broken one must be caught on its own row — a probe
+that passes them all is not checking anything. The conformant board
+announces `/enq/key 27` and sends a key's press, pressure and release in
+bundles of their own while its stream runs; the probe presses no keys, so it
+checks `/enq/key`'s count and skips `/key` itself. Measured 2026-12-07: 31
+checks pass on the conformant board; each broken one fails on exactly its own
+lies (the `/imu` one on its two, arity and type), with no other check
+disturbed. CI runs it in the host job. **`mutants_contractprobe.py`** grades
+it by mutation, by hand: thirteen edits to the probe's count, `/enc/zero`, LED
+and key checks, each of which the self-test must catch on its own case, with
+the unmutated probe as the control.
 
 First hardware run: XIAO MG24 (Sense), 2026-09-03, the renamed `XiaoMG24BLE`
 build, with `/mg /mg/led /mg/rate` as the retired set — 9 passed, 0 failed, 21

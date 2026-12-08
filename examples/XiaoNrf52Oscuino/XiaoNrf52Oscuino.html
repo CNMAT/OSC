@@ -79,6 +79,7 @@
   .dots span.on { background: var(--accent); color: #06231f; border-color: var(--accent); }
   .swatch { width: 28px; height: 28px; border-radius: 6px; padding: 0; font-size: 10px; color: var(--dim); }
   #ledEach .on { background: var(--accent); color: #06231f; border-color: var(--accent); }   /* lit: the board's last echo says on */
+  #keyDots span { width: 30px; height: 38px; border-radius: 6px; white-space: pre; text-align: center; line-height: 1.25; }   /* a key: its number, and its velocity while held */
   table.kv { border-collapse: collapse; }
   table.kv td { padding: 2px 12px 2px 0; }
   table.kv td.k { color: var(--dim); }
@@ -231,6 +232,14 @@ the browser</textarea>
       <div class="dots" id="btnDots"></div>
       <button id="btnRead">/btn</button>
     </div>
+  </div>
+
+  <!-- key: events, not readings (ADDRESSES.md). There is nothing to ask for;
+       the board sends them as keys land, while the stream is on. -->
+  <div class="panel cap" data-cap="key" hidden>
+    <div class="ph"><label>key</label><span class="shape" id="keyShape"></span></div>
+    <div class="dots" id="keyDots"></div>
+    <div class="note" id="keyNote">The board sends /key &lt;n&gt; &lt;velocity&gt; as a key lands, /key &lt;n&gt; 0 as it is released and /key/p &lt;n&gt; &lt;pressure&gt; as a held key's pressure changes, while the stream is on (/rate above 0); a key released while the stream is off sends no release, so stopping the stream darkens every key. A held key is lit, shows its velocity, and fills from the bottom with its pressure.</div>
   </div>
 
   <div class="panel cap" data-cap="imu" hidden>
@@ -747,7 +756,7 @@ class SlipDecoder {                   // a TransformStream transformer; the BLE
 
 // The panels, in page order. /enq/<name> for anything else is still listed
 // in the capability chips, it just has no panel.
-const PANEL_ORDER = ["rgb", "display", "buzz", "btn", "imu", "mic", "light", "temp",
+const PANEL_ORDER = ["rgb", "display", "buzz", "btn", "key", "imu", "mic", "light", "temp",
   "hum", "dist", "gas", "ir", "led", "volts", "bat", "chg", "touch", "cap", "joy", "pot", "enc", "rtc", "rfid", "i2c", "wii", "cam",
   "motor", "servo", "relay", "net"];
 
@@ -761,6 +770,7 @@ function newModel() {
     sub: {},                // last args per sub-address: sub["/mic/gain"] = [50]
     pixels: {},             // /rgb/<n> echoes, n -> [r, g, b]
     leds: { all: null, each: {} },   // the last /s/l echo, and each /s/l/<n> echo since it
+    keys: {},               // key n -> { down, vel, p } from /key and /key/p events
     display: { drawn: null, frame: null },
     touch: { x: null, y: null, gesture: null },
     net: { ip: null, rssi: null, port: null },
@@ -788,6 +798,7 @@ function applyPacket(model, pkt) {
     if (a === "/enq") {
       model.name = typeof v[0] === "string" ? v[0] : null;
       model.caps = {};
+      model.keys = {};      // held keys are the last board's, or from before its restart
       hello = true;
       continue;
     }
@@ -802,7 +813,14 @@ function applyPacket(model, pkt) {
       continue;
     }
     if (a === "/state") { model.state = { seq: v[0] ?? null, millis: v[1] ?? null }; updated.add("state"); continue; }
-    if (a === "/rate")  { model.rate = v[0] ?? null; updated.add("state"); continue; }
+    if (a === "/rate")  {
+      model.rate = v[0] ?? null;
+      updated.add("state");
+      // With the stream off the board drops key events (ADDRESSES.md), so no
+      // release would come for a key held now: show every key up.
+      if (model.rate === 0) { for (const k of Object.values(model.keys)) Object.assign(k, { down: false, p: 0 }); updated.add("key"); }
+      continue;
+    }
     if (a === "/diag")  { model.diag.push(v.join(" ")); if (model.diag.length > 50) model.diag.shift(); updated.add("diag"); continue; }
     if (a === "/display/text")  { model.display.drawn = v[0] ?? null; updated.add("display"); continue; }
     if (a === "/display/frame") { model.display.frame = v[0] instanceof Uint8Array ? v[0] : null; updated.add("display"); continue; }
@@ -821,6 +839,20 @@ function applyPacket(model, pkt) {
       continue;
     }
     if (a === "/s/v") { model.values["s/v"] = v; updated.add("volts"); continue; }
+    // key events, one key each (ADDRESSES.md): /key <n> <vel> a press at
+    // velocity 1..127 and velocity 0 its release; /key/p <n> <p> a held key's
+    // pressure. A release keeps the key's last velocity and clears its pressure.
+    if (a === "/key" || a === "/key/p") {
+      const [n, x] = v;
+      if (Number.isInteger(n) && n >= 0 && Number.isInteger(x)) {
+        const k = model.keys[n] || (model.keys[n] = { down: false, vel: 0, p: 0 });
+        if (a === "/key/p") k.p = x;
+        else if (x > 0) Object.assign(k, { down: true, vel: x, p: 0 });
+        else Object.assign(k, { down: false, p: 0 });
+      }
+      updated.add("key");
+      continue;
+    }
     if (!PANEL_ORDER.includes(r)) continue;          // /d, /a, /s, … : log only
     if (a === "/" + r) model.values[r] = v;          // the capability's own reply
     else model.sub[a] = v;                           // an echo of a sub-address
@@ -1315,6 +1347,19 @@ const SETUP = {
     box.textContent = "";
     for (let i = 0; i < n; i++) { const s = document.createElement("span"); s.textContent = i; box.appendChild(s); }
   },
+  // A cell per key, as btn has a dot per button, up to 128: MIDI's note
+  // numbers, as the velocity is MIDI's 1..127. RENDER.key lights them.
+  key(p) {
+    const n = p[0] | 0 || 1;
+    $("keyShape").textContent = n + (n === 1 ? " key" : " keys");
+    const box = $("keyDots");
+    box.textContent = "";
+    for (let i = 0; i < Math.min(n, 128); i++) {
+      const s = document.createElement("span");
+      s.textContent = i; s.title = "key " + i;
+      box.appendChild(s);
+    }
+  },
   imu(p) {
     const n = p[0] | 0 || 3;
     $("imuShape").textContent = n === 3 ? "3 axes: g" : n === 6 ? "6 axes: g, then deg/s" : n + " axes";
@@ -1426,6 +1471,17 @@ const RENDER = {
   btn(m) {
     const v = m.values.btn || [];
     [...$("btnDots").children].forEach((s, i) => s.classList.toggle("on", !!v[i]));
+  },
+  // A held key: lit, its velocity under its number, its pressure (of 127) a
+  // fill from the bottom of its 38 px. The title keeps the last numbers.
+  key(m) {
+    [...$("keyDots").children].forEach((s, i) => {
+      const k = m.keys[i], on = !!(k && k.down);
+      s.classList.toggle("on", on);
+      s.textContent = on ? i + "\n" + k.vel : String(i);
+      s.title = "key " + i + (k ? `: velocity ${k.vel}, pressure ${k.p}` : "");
+      s.style.boxShadow = on && k.p > 0 ? `inset 0 -${Math.round(Math.min(k.p, 127) / 127 * 38)}px 0 rgba(6, 35, 31, .45)` : "";
+    });
   },
   imu(m) {
     const v = m.values.imu;

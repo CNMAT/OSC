@@ -83,6 +83,13 @@ ACTUATORS = {
 }
 MOVING = ('motor', 'servo', 'relay')
 
+# Events: sent as something happens, while the stream is on, with nothing to
+# ask for. The probe presses nothing, so it checks the announcement's shape (a
+# count: one int of at least 1) and skips the events, with the reason.
+EVENTS = {
+    'key': 'sent as a key lands, is released or its pressure changes; the probe presses none',
+}
+
 # Announced but not asserted here, with the reason.
 PASSIVE = {
     'touch': 'streamed only while a finger is down',
@@ -209,7 +216,8 @@ def main():
     else:
         say(f"       {name} announces: " +
             ', '.join(f"{k}{v if v else ''}" for k, v in sorted(enq.items())))
-    unknown = sorted(set(enq) - set(CAPS) - set(ACTUATORS) - set(PASSIVE) - set(MOVING))
+    unknown = sorted(set(enq) - set(CAPS) - set(ACTUATORS) - set(EVENTS) - set(PASSIVE)
+                     - set(MOVING))
     if unknown:
         check('every announced capability is in ADDRESSES.md', False,
               f"unknown: {', '.join(unknown)}")
@@ -330,6 +338,10 @@ def main():
                 check(f"{addr} echoed", any(m[0] == addr for m in r), r)
             else:
                 skip(f'/{capname}/<n>', 'moves something; pass --actuate')
+        elif capname in EVENTS:
+            check(f"/enq/{capname} carries a count, one int of at least 1",
+                  len(shape) == 1 and count_ok and shape[0] >= 1, shape)
+            skip(f'/{capname}', EVENTS[capname])
         elif capname in PASSIVE:
             skip(f'/{capname}', PASSIVE[capname])
 
