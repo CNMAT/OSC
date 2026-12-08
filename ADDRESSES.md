@@ -43,7 +43,8 @@ asked, because the boot one is usually lost to USB enumeration.
 A stream is a bundle sent every `/rate` ms containing `/state` and the
 readings of whatever capabilities the board streams. Nothing is streamed
 under a board's name. An actuator may be streamed too, to report the state
-it is in.
+it is in. `/key` events are not in it: they go in bundles of their own as
+they happen, while the stream is on.
 
 **A capability's addresses usually live under its own root** — `rgb` owns
 `/rgb…`, `display` owns `/display/…`. Three do not, and deliberately: `led`
@@ -74,6 +75,7 @@ after the name tell the page the shape.
 | **display** — any display | `<i> <i>` width height (pixels or characters) | `/display/text <s>…` lines; `/display/big <s>`; `/display/clear`; `/display/fill <r> <g> <b>`; `/display/rect <x> <y> <w> <h> <r> <g> <b>`; `/display/circle <x> <y> <r> <r> <g> <b>`; `/display/bl <i>` backlight/brightness 0..255; `/display/invert <i>`; `/display/pixels <b>` raw frame; `/display/scroll <i>` ms per step; `/display/pause <i>` | `/display/text <i>` lines drawn; `/display/frame <b>` the frame shown |
 | **buzz** — onboard speaker or buzzer | — | `/buzz <i> [<i>] [<i>]` hz, ms, volume 0..255; 0 hz stops | echoed |
 | **btn** — buttons | `<i>` count | `/btn` | `/btn <i>…` one per button, 1 = pressed |
+| **key** — velocity-sensing keys | `<i>` count | — | `/key <i> <i>` key n (from 0), velocity 1..127, sent as the key lands; `/key <i> 0` key n released; `/key/p <i> <i>` key n, a held key's pressure 0..127, sent as it changes, from the keys that sense pressure (not every key need). Events, not readings: sent while the stream is on (`/rate` not 0), in bundles of their own outside the periodic `/state` report, and nothing asks for them. Keys that are also buttons may be reported in `/btn` too |
 | **imu** — motion | `<i>` axes: 3 accel, 6 accel+gyro | `/imu` | `/imu <f>…` g, then deg/s |
 | **mic** — microphone | — | `/mic`; `/mic/gain <i>` | `/mic <i> <i> [<i> <b>]` rms, peak, full scale 0..32767; boards with a scope add the sample rate and a waveform blob |
 | **led** — the board's plain on/off LEDs | `[<i>]` count (default 1) | `/s/l <i>` every one; `/s/l/<n> <i>` LED n, from 0, on a board with more than one (a board with one answers only `/s/l`) | echoed: `/s/l` on `/s/l`, and each LED a `/s/l/<n>` sets on its own address, once per LED a pattern matches; an `<n>` the board does not have sets and answers nothing. The address stays in the `/s` space because it is the 2012 Oscuino vocabulary that existing CNMAT Max patches speak; the capability says whether the board HAS them, and how many. There is no other LED address — colour LEDs are **rgb** |

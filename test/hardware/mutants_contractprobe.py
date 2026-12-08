@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Mutation grading for test_contractprobe.py's count, /enc/zero and LED cases.
+"""Mutation grading for test_contractprobe.py's count, /enc/zero, LED and key
+cases.
 
-Each MUTANT below breaks one promise of contractprobe.py's count, /enc/zero
-and LED checks, and the self-test must catch it on the case or cases named
+Each MUTANT below breaks one promise of contractprobe.py's count, /enc/zero,
+LED and key checks, and the self-test must catch it on the case or cases named
 beside it, while every other case still comes out as expected. A mutant the
 self-test lets through is a check that cannot fail. The unmutated copy runs
 too, as the control: it must pass with nothing flipped, or the grading
@@ -12,8 +13,7 @@ Every run is on a copy of this directory's three files in a temporary
 directory, so the tree is never edited; the runs go in parallel.
 
 Run by hand: python3 test/hardware/mutants_contractprobe.py
-(191 s measured on 2026-12-04, Apple M5, Python 3.14.8; the self-test it
-runs nine times, in parallel, is mostly waiting)
+(the self-test it runs thirteen times, in parallel, is mostly waiting)
 """
 
 import concurrent.futures
@@ -62,6 +62,23 @@ MUTANTS = [
      "bool(z) and set(z[0]) == {0}",
      "bool(z) and set(z[0][0::2]) == {0}",
      {'/enc/zero answered with stale deltas must be caught'}),
+    ('key not taken as a capability of the contract',
+     "set(CAPS) - set(ACTUATORS) - set(EVENTS) - set(PASSIVE)",
+     "set(CAPS) - set(ACTUATORS) - set(PASSIVE)",
+     # the broken key boards still fail on their count's own row, as expected
+     {'conformant board must pass'}),
+    ('/enq/key passes with its count left out',
+     "len(shape) == 1 and count_ok and shape[0] >= 1",
+     "count_ok and (not shape or shape[0] >= 1)",
+     {'/enq/key with its count left out must be caught'}),
+    ('/enq/key\'s count taken as it reads, string or int',
+     "len(shape) == 1 and count_ok and shape[0] >= 1",
+     "len(shape) == 1 and int(shape[0]) >= 1",
+     {'a key count sent as a string must be caught'}),
+    ('/enq/key passes with a count of 0',
+     "count_ok and shape[0] >= 1",
+     "count_ok and shape[0] >= 0",
+     {'a key count of 0 must be caught'}),
 ]
 
 CASE = re.compile(r'^=== (.*): exit -?\d+ \((as expected|NOT as expected)\)$')

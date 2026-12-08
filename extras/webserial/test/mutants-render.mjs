@@ -1,5 +1,5 @@
 /* Grades test-render.mjs by mutation: each mutant breaks one thing the enc,
-   led or volts panel needs, in a scratch copy of the board-less page the test
+   led, volts or key panel needs, in a scratch copy of the board-less page the test
    reads. The test must fail on every one, at the check named beside it, and
    the unmutated copy must pass, so a failure below is the mutant's and not
    the copy's.
@@ -100,6 +100,28 @@ const MUTANTS = [
   ["RENDER.volts throws after it has drawn", "the volts panel logs no render or model error",
    'if (v) $("voltsV").textContent = fmt(v[0], 2) + " V"; },',
    'if (v) $("voltsV").textContent = fmt(v[0], 2) + " V"; null.x; },'],
+  ["SETUP.key ignores the announced count", "the key shape names 27 keys",
+   'key(p) {\n    const n = p[0] | 0 || 1;', 'key(p) {\n    const n = 1;'],
+  ["SETUP.key draws a cell for every key, past 128", "cells stop at key 127, MIDI's last note number",
+   'i < Math.min(n, 128); i++)', 'i < n; i++)'],
+  ["RENDER has no key", "a press at velocity 100 lights key 5 alone",
+   '  key(m) {\n    [...$("keyDots").children]', '  keyGone(m) {\n    [...$("keyDots").children]'],
+  ["a /key event never reaches the model", "a press at velocity 100 lights key 5 alone",
+   'if (a === "/key" || a === "/key/p") {', 'if (false) {'],
+  ["a held key shows only its number", "a held key shows its velocity under its number",
+   's.textContent = on ? i + "\\n" + k.vel : String(i);', 's.textContent = String(i);'],
+  ["/key/p not kept", "pressure 127 fills key 5 to the top",
+   'if (a === "/key/p") k.p = x;', 'if (a === "/key/p") {}'],
+  ["a release leaves the key held", "the release of key 5 leaves key 9 alone lit",
+   'else Object.assign(k, { down: false, p: 0 });', 'else {}'],
+  ["a release keeps the key's pressure", "a released key shows its number, its title the last velocity",
+   'else Object.assign(k, { down: false, p: 0 });', 'else k.down = false;'],
+  ["a hello keeps the last board's held keys", "a second hello lights no key",
+   '      model.keys = {};      // held keys are the last board\'s, or from before its restart\n', ''],
+  ["RENDER.key throws after it has drawn", "the key panel logs no render or model error",
+   'rgba(6, 35, 31, .45)` : "";\n    });', 'rgba(6, 35, 31, .45)` : "";\n    }); null.x;'],
+  ["the key cells' box without its id", "the key panel holds every id its code looks up",
+   '<div class="dots" id="keyDots"></div>', '<div class="dots"></div>'],
 ];
 
 function copyTree(dir) {
